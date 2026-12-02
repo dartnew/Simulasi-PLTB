@@ -1,0 +1,12 @@
+PERBAIKAN TAMPILAN ANIMASI PLTB
+
+Perubahan pada revisi ini hanya menyentuh tata letak dan penggambaran antarmuka:
+1. Kanvas animasi turbin menggunakan ukuran aktual sehingga koordinat gambar tidak melebihi area kanvas.
+2. Skala rotor dan menara menyesuaikan tinggi/lebar kanvas.
+3. Diagram alur komponen dibuat lebih ringkas agar tidak mengambil terlalu banyak ruang vertikal.
+4. Grafik daya dan angin dipadatkan untuk memberi ruang lebih besar pada animasi.
+5. Ukuran awal/minimum jendela disesuaikan untuk layar laptop.
+
+Perhitungan Modul 1, Modul 2, Modul 3, parameter turbin, dan parameter SMR tidak diubah dalam patch ini.
+
+Catatan: ZIP ini tidak menyertakan arsip data NASA POWER. Letakkan NASA_POWER_Semau_Sensitivitas_HOURLY_REVISI_v4_WSC.zip pada folder data/ sesuai README.md.

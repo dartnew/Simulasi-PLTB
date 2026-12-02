@@ -1,0 +1,2 @@
+﻿Skenario,Daya_nominal_kW,Nominal/Beban_rata2,Nominal/Beban_puncak,Kekurangan_pada_nominal_vs_puncak_kW,Jam_P>=beban_rata2_persen,Jam_P>=beban_puncak_persen,Daya_rata2_PLTB_kW,Daya_rata2_PLTB/Beban_rata2_persen,Kapasitas_efektif_P95_kW
+S2,900,3.9889,0.8952,105.38,28.6264,0,176.3807,78.1743,677.1787

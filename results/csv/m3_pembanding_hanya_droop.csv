@@ -1,0 +1,5 @@
+﻿Pengendali,Gangguan,Besar_gangguan_kW,Kebutuhan_dPm_tunak_kW,Dalam_batas_output_SMR,f_maks_Hz,f_min_Hz,Deviasi_maks_Hz,Overshoot_Hz,Undershoot_Hz,Settling_time_s,Deviasi_akhir_Hz,ITAE,IAE,ISE,dPm_maks_pu,dPm_min_pu
+Hanya droop (Kp=Ki=Kd=0),G1 Beban meningkat,39.385324,39.385324,True,50,49.640666,0.359334,0,0.359334,,-0.093274,619.056845,11.577217,1.416926,0.049732,0
+Hanya droop (Kp=Ki=Kd=0),G2 Beban menurun,-43.977416,-43.977416,True,50.40123,50,0.40123,0.40123,0,,0.104148,693.149484,13.218281,1.828443,0,-0.049732
+Hanya droop (Kp=Ki=Kd=0),G3 Daya angin menurun,-16.870729,16.870729,True,50.018612,49.846079,0.153921,0.018612,0.153921,18.4,-0.039954,265.435508,4.960497,0.261058,0.024194,0
+Hanya droop (Kp=Ki=Kd=0),G4 Daya angin meningkat,22.124962,-22.124962,True,50.201858,49.975591,0.201858,0.201858,0.024409,,0.052397,348.102948,6.505397,0.448988,0,-0.031729

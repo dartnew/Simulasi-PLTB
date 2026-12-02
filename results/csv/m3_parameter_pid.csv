@@ -1,0 +1,4 @@
+﻿Pengendali,Kp,Ki,Kd,Sumber
+PID konvensional,2,0.5,0.5,nilai awal manual (asumsi)
+ZOA-PID,8.368815,0.435484,4.584569,"hasil optimasi ZOA, ITAE total = 5.69487"
+Pencarian acak (validasi saja),7.675294,0.37567,4.508049,"14490 evaluasi acak, ITAE total = 5.81704"

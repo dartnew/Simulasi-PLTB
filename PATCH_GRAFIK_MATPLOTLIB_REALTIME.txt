@@ -1,0 +1,13 @@
+REVISI GRAFIK MATPLOTLIB REALTIME
+
+Perubahan:
+- Grafik operasional yang sebelumnya digambar sebagai Tkinter Canvas kini menggunakan Matplotlib yang ditanam langsung di jendela Tkinter (FigureCanvasTkAgg).
+- Grafik diperbarui dari data simulasi setiap kali playhead bergerak; garis data diperbarui dan digambar ulang, bukan membaca/menampilkan PNG.
+- Grafik operasional yang memakai pembaruan ini mencakup kecepatan angin, daya PLTB, daya SMR, beban, total suplai, surplus/defisit, ramp rate, gangguan neto, daya SMR PID/ZOA-PID, dan frekuensi.
+- Kontrol waktu simulasi yang sudah ada (Putar/Jeda/Ulang, kecepatan, lompat tanggal, slider) tetap menjadi pengendali bersama.
+- Grafik ringkasan/analisis bulanan, tahunan, distribusi, dan hasil 8 pengujian tetap statis karena merupakan grafik ringkasan, bukan grafik operasional berjalan.
+
+Pengujian:
+- Syntax check Python berhasil.
+- Uji pembuatan dan pembaruan grafik Matplotlib dalam Tkinter berhasil menggunakan virtual display.
+- Uji startup aplikasi penuh belum dapat dilakukan karena arsip data NASA POWER tidak disertakan dalam ZIP ini. Letakkan arsip NASA POWER sesuai paths.zip_path di config.json.

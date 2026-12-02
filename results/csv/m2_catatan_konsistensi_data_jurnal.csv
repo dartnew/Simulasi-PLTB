@@ -1,0 +1,9 @@
+﻿No,Topik,Catatan
+1,Energi tahunan vs harian,5.415 kWh/hari x 365 = 1976.475 MWh/tahun; nilai jurnal 1976 MWh/tahun (selisih 0.475 MWh = 0.024%). Konsisten (pembulatan). Nilai jurnal tidak diubah.
+2,Beban rata-rata,"5.415 kWh/hari / 24 jam = 225.625 kW, sama dengan beban rata-rata jurnal 225.625 kW."
+3,Faktor beban,Beban rata-rata/puncak = 22.44% (puncak 4.46x rata-rata). Rasio ini sangat 'runcing'; profil sintetis dipaksa mengikutinya sehingga puncak harian tertinggi jarang terjadi.
+4,Kapasitas turbin vs beban puncak,Satu turbin 900 kW tidak dapat memenuhi beban puncak 1005.38 kW sendirian; kekurangan pada daya nominal penuh = 105.38 kW.
+5,Tahun kabisat,"Rata-rata beban pada profil sintetis menghasilkan 1977.8 MWh/tahun (8.766 jam/tahun rata-rata); tahun kabisat (8.784 jam) sedikit lebih besar daripada 1.976 MWh. Ini efek kalender, bukan koreksi."
+6,Populasi,"Populasi 8,000-10,000 jiwa -> 0.54-0.68 kWh/orang/hari. Dicantumkan apa adanya; tidak dipakai dalam perhitungan."
+7,Profil beban SINTETIS,Data beban per jam aktual belum tersedia. Profil per jam dibangun (parameter di config.json) agar rata-rata dan maksimum persis sama dengan jurnal. BUKAN data pengukuran.
+8,Basis energi,Energi PLTB adalah energi BRUTO (rugi-rugi belum dimodelkan). BESS tidak dihitung pada program ini.

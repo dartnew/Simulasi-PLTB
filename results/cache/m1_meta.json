@@ -1,0 +1,12 @@
+{
+  "rated_kw": 900.0,
+  "scenarios": {
+    "S2": {
+      "hub_height_m": 69,
+      "surface": "vegtype_7"
+    }
+  },
+  "energi_basis": "bruto",
+  "kurva": "kurva daya pendekatan akademik",
+  "signature": "e5387a4affea5550c5567937bb010f4c"
+}

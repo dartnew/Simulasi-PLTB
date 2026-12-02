@@ -1,0 +1,91 @@
+{
+  "_catatan": "Semua parameter utama ada di sini. Ubah nilai tanpa mengedit kode inti. Nilai bertanda ASUMSI bukan data aktual.",
+  "paths": {
+    "zip_path": "data/NASA_POWER_Semau_Sensitivitas_HOURLY_REVISI_v4_WSC.zip",
+    "output_dir": "results"
+  },
+  "data": {
+    "utc_offset_hours": 8,
+    "_utc_offset_catatan": "Data NASA berstempel UTC. Semau memakai WITA (UTC+8). Offset hanya dipakai untuk jam-lokal pada profil beban; agregasi energi mengikuti kalender UTC seperti pada berkas ringkasan sumber."
+  },
+  "turbine": {
+    "name": "EWT DW61",
+    "units": 1,
+    "rated_kw": 900.0,
+    "rotor_diameter_m": 60.9,
+    "cut_in_ms": 3.0,
+    "rated_speed_ms": 11.5,
+    "cut_out_ms": 25.0,
+    "power_curve_label": "kurva daya pendekatan akademik (bukan kurva resmi EWT)",
+    "_catatan": "rated_speed 11,5 m/s adalah asumsi dari brosur lama, belum dikonfirmasi."
+  },
+  "scenarios": {
+    "S1": {"hub_height_m": 46, "surface": "vegtype_7"},
+    "S2": {"hub_height_m": 69, "surface": "vegtype_7"},
+    "S3": {"hub_height_m": 69, "surface": "vegtype_11"},
+    "S4": {"hub_height_m": 69, "surface": "airportgrass"}
+  },
+  "main_scenario": "S2",
+  "run_all_28_combinations": true,
+  "load": {
+    "energy_daily_kwh": 5415.0,
+    "energy_annual_mwh": 1976.0,
+    "mean_kw": 225.625,
+    "peak_kw": 1005.38,
+    "population_min": 8000,
+    "population_max": 10000,
+    "profile": {
+      "_label": "PROFIL SINTETIS (ASUMSI), bukan data pengukuran aktual",
+      "seed": 20260101,
+      "base_fraction": 0.30,
+      "morning_peak_hour": 6.5,
+      "morning_peak_width_h": 1.6,
+      "morning_peak_weight": 0.45,
+      "evening_peak_hour": 19.0,
+      "evening_peak_width_h": 1.8,
+      "evening_peak_weight": 1.00,
+      "midday_hour": 12.5,
+      "midday_width_h": 3.0,
+      "midday_weight": 0.25,
+      "weekend_factor": 1.03,
+      "day_noise_sigma": 0.06,
+      "hour_noise_sigma": 0.05,
+      "seasonal_amplitude": 0.03
+    }
+  },
+  "operation": {
+    "ramp_threshold_fraction_rated_per_h": 0.5
+  },
+  "frequency": {
+    "_label": "Parameter dinamik adalah ASUMSI AKADEMIK, bukan data SMR aktual.",
+    "f0_hz": 50.0,
+    "s_base_kw": 1005.38,
+    "H_s": 5.0,
+    "D_pu": 1.0,
+    "smr": {"K": 1.0, "T_s": 8.0, "min_kw": 200.0, "max_kw": 300.0, "op_kw": 250.0, "rated_kw": 1005.38, "min_output_fraction": 0.05, "ramp_limit_pu_per_s": 0.02, "_label": "Rentang SMR 200-300 kW = ASUMSI model akademik, bukan karakteristik SMR nyata"},
+    "droop_R_pu": 0.05,
+    "dt_s": 0.05,
+    "t_end_s": 120.0,
+    "t_disturbance_s": 5.0,
+    "disturbance_scale": 0.20,
+    "disturbance_percentile": 95,
+    "pid_limits": {"u_max_pu": 0.5, "u_min_pu": -0.5, "deriv_filter_tau_s": 0.5},
+    "pid_conventional": {"Kp": 2.0, "Ki": 0.5, "Kd": 0.5, "_label": "nilai awal manual (ASUMSI), bukan hasil optimasi"},
+    "settling_band_hz": 0.05
+  },
+  "zoa": {
+    "population": 30,
+    "iterations": 80,
+    "seed": 7,
+    "bounds": {"Kp": [0.0, 20.0], "Ki": [0.0, 10.0], "Kd": [0.0, 10.0]},
+    "n_independent_runs": 3,
+    "stall_iterations": 25,
+    "stall_tolerance": 1e-6,
+    "objective": "ITAE (jumlah 4 skenario gangguan)"
+  },
+  "plots": {
+    "dpi": 160,
+    "zoom_start": "2024-07-01",
+    "zoom_days": 7
+  }
+}

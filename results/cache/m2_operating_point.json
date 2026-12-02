@@ -1,0 +1,16 @@
+{
+  "signature": "4ce7aae4ea2a03c3bb13d520f525b9e7",
+  "skenario_utama": "S2",
+  "kasus_beban": "Profil beban per jam (sintetis)",
+  "beban_rata2_kW": 225.625,
+  "beban_puncak_kW": 1005.3800000000002,
+  "pltb_rata2_kW": 176.3806599525317,
+  "pltb_langsung_rata2_kW": 101.08388155797702,
+  "pltb_langsung_pada_jam_beban_rata2": 100.29959370054135,
+  "smr_titik_operasi_kW": 124.54111844202298,
+  "persentil": 95,
+  "pltb_ramp_naik_pXX_kW_per_jam": 110.62480756422057,
+  "pltb_ramp_turun_pXX_kW_per_jam": 84.35364360471927,
+  "beban_ramp_naik_pXX_kW_per_jam": 196.92661945949098,
+  "beban_ramp_turun_pXX_kW_per_jam": 219.88708021246975
+}
