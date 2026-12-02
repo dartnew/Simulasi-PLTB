@@ -1,8 +1,0 @@
-﻿Pemeriksaan,Status,Rincian
-Nilai WSC kosong,OK,0 baris kosong
-"Duplikasi (timestamp, tinggi, permukaan)",OK,0 duplikat
-Jumlah kombinasi & baris,OK,28 kombinasi; baris per kombinasi min=219144 maks=219144 (ekspektasi 219144)
-Kecepatan angin negatif,OK,0 nilai negatif
-Interval waktu seragam 1 jam,OK,"2001-01-01 00:00:00 s.d. 2025-12-31 23:00:00 (UTC), 219144 jam"
-Rentang periode,OK,2001-01-01 00:00:00 s.d. 2025-12-31 23:00:00
-Validasi rata-rata vs Ringkasan_28_Kombinasi,OK,selisih maksimum rata-rata = 0.000050 m/s

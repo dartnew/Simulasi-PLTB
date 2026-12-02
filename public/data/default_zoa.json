@@ -1,0 +1,351 @@
+{
+  "params": [
+    {
+      "Pengendali": "PID konvensional",
+      "Kp": "2",
+      "Ki": "0.5",
+      "Kd": "0.5",
+      "Sumber": "nilai awal manual (asumsi)"
+    },
+    {
+      "Pengendali": "ZOA-PID",
+      "Kp": "8.368815",
+      "Ki": "0.435484",
+      "Kd": "4.584569",
+      "Sumber": "hasil optimasi ZOA, ITAE total = 5.69487"
+    },
+    {
+      "Pengendali": "Pencarian acak (validasi saja)",
+      "Kp": "7.675294",
+      "Ki": "0.37567",
+      "Kd": "4.508049",
+      "Sumber": "14490 evaluasi acak, ITAE total = 5.81704"
+    }
+  ],
+  "conv": [
+    {
+      "Iterasi": "0",
+      "ITAE_total_terbaik": "8.33183677"
+    },
+    {
+      "Iterasi": "1",
+      "ITAE_total_terbaik": "6.8856348"
+    },
+    {
+      "Iterasi": "2",
+      "ITAE_total_terbaik": "6.61829483"
+    },
+    {
+      "Iterasi": "3",
+      "ITAE_total_terbaik": "6.36567737"
+    },
+    {
+      "Iterasi": "4",
+      "ITAE_total_terbaik": "6.01529469"
+    },
+    {
+      "Iterasi": "5",
+      "ITAE_total_terbaik": "6.01529469"
+    },
+    {
+      "Iterasi": "6",
+      "ITAE_total_terbaik": "6.01529469"
+    },
+    {
+      "Iterasi": "7",
+      "ITAE_total_terbaik": "5.83524987"
+    },
+    {
+      "Iterasi": "8",
+      "ITAE_total_terbaik": "5.83524987"
+    },
+    {
+      "Iterasi": "9",
+      "ITAE_total_terbaik": "5.83524987"
+    },
+    {
+      "Iterasi": "10",
+      "ITAE_total_terbaik": "5.83524987"
+    },
+    {
+      "Iterasi": "11",
+      "ITAE_total_terbaik": "5.83524987"
+    },
+    {
+      "Iterasi": "12",
+      "ITAE_total_terbaik": "5.83524987"
+    },
+    {
+      "Iterasi": "13",
+      "ITAE_total_terbaik": "5.79118064"
+    },
+    {
+      "Iterasi": "14",
+      "ITAE_total_terbaik": "5.79118064"
+    },
+    {
+      "Iterasi": "15",
+      "ITAE_total_terbaik": "5.77748085"
+    },
+    {
+      "Iterasi": "16",
+      "ITAE_total_terbaik": "5.7464858"
+    },
+    {
+      "Iterasi": "17",
+      "ITAE_total_terbaik": "5.7464858"
+    },
+    {
+      "Iterasi": "18",
+      "ITAE_total_terbaik": "5.74588351"
+    },
+    {
+      "Iterasi": "19",
+      "ITAE_total_terbaik": "5.74581231"
+    },
+    {
+      "Iterasi": "20",
+      "ITAE_total_terbaik": "5.74581231"
+    },
+    {
+      "Iterasi": "21",
+      "ITAE_total_terbaik": "5.74417439"
+    },
+    {
+      "Iterasi": "22",
+      "ITAE_total_terbaik": "5.73575964"
+    },
+    {
+      "Iterasi": "23",
+      "ITAE_total_terbaik": "5.7271304"
+    },
+    {
+      "Iterasi": "24",
+      "ITAE_total_terbaik": "5.72264361"
+    },
+    {
+      "Iterasi": "25",
+      "ITAE_total_terbaik": "5.72264361"
+    },
+    {
+      "Iterasi": "26",
+      "ITAE_total_terbaik": "5.71295778"
+    },
+    {
+      "Iterasi": "27",
+      "ITAE_total_terbaik": "5.71295778"
+    },
+    {
+      "Iterasi": "28",
+      "ITAE_total_terbaik": "5.7073942"
+    },
+    {
+      "Iterasi": "29",
+      "ITAE_total_terbaik": "5.7073942"
+    },
+    {
+      "Iterasi": "30",
+      "ITAE_total_terbaik": "5.70703186"
+    },
+    {
+      "Iterasi": "31",
+      "ITAE_total_terbaik": "5.70703186"
+    },
+    {
+      "Iterasi": "32",
+      "ITAE_total_terbaik": "5.70703186"
+    },
+    {
+      "Iterasi": "33",
+      "ITAE_total_terbaik": "5.70621378"
+    },
+    {
+      "Iterasi": "34",
+      "ITAE_total_terbaik": "5.69723404"
+    },
+    {
+      "Iterasi": "35",
+      "ITAE_total_terbaik": "5.69723404"
+    },
+    {
+      "Iterasi": "36",
+      "ITAE_total_terbaik": "5.69723404"
+    },
+    {
+      "Iterasi": "37",
+      "ITAE_total_terbaik": "5.69723404"
+    },
+    {
+      "Iterasi": "38",
+      "ITAE_total_terbaik": "5.69723404"
+    },
+    {
+      "Iterasi": "39",
+      "ITAE_total_terbaik": "5.69723404"
+    },
+    {
+      "Iterasi": "40",
+      "ITAE_total_terbaik": "5.69723404"
+    },
+    {
+      "Iterasi": "41",
+      "ITAE_total_terbaik": "5.69562444"
+    },
+    {
+      "Iterasi": "42",
+      "ITAE_total_terbaik": "5.69562444"
+    },
+    {
+      "Iterasi": "43",
+      "ITAE_total_terbaik": "5.69562386"
+    },
+    {
+      "Iterasi": "44",
+      "ITAE_total_terbaik": "5.6956035"
+    },
+    {
+      "Iterasi": "45",
+      "ITAE_total_terbaik": "5.6956035"
+    },
+    {
+      "Iterasi": "46",
+      "ITAE_total_terbaik": "5.69560301"
+    },
+    {
+      "Iterasi": "47",
+      "ITAE_total_terbaik": "5.69560279"
+    },
+    {
+      "Iterasi": "48",
+      "ITAE_total_terbaik": "5.69560279"
+    },
+    {
+      "Iterasi": "49",
+      "ITAE_total_terbaik": "5.69560191"
+    },
+    {
+      "Iterasi": "50",
+      "ITAE_total_terbaik": "5.69560191"
+    },
+    {
+      "Iterasi": "51",
+      "ITAE_total_terbaik": "5.69560191"
+    },
+    {
+      "Iterasi": "52",
+      "ITAE_total_terbaik": "5.69534411"
+    },
+    {
+      "Iterasi": "53",
+      "ITAE_total_terbaik": "5.69534077"
+    },
+    {
+      "Iterasi": "54",
+      "ITAE_total_terbaik": "5.69534077"
+    },
+    {
+      "Iterasi": "55",
+      "ITAE_total_terbaik": "5.69534077"
+    },
+    {
+      "Iterasi": "56",
+      "ITAE_total_terbaik": "5.69534077"
+    },
+    {
+      "Iterasi": "57",
+      "ITAE_total_terbaik": "5.69534077"
+    },
+    {
+      "Iterasi": "58",
+      "ITAE_total_terbaik": "5.69533788"
+    },
+    {
+      "Iterasi": "59",
+      "ITAE_total_terbaik": "5.69524623"
+    },
+    {
+      "Iterasi": "60",
+      "ITAE_total_terbaik": "5.69520375"
+    },
+    {
+      "Iterasi": "61",
+      "ITAE_total_terbaik": "5.69515282"
+    },
+    {
+      "Iterasi": "62",
+      "ITAE_total_terbaik": "5.69514313"
+    },
+    {
+      "Iterasi": "63",
+      "ITAE_total_terbaik": "5.69513684"
+    },
+    {
+      "Iterasi": "64",
+      "ITAE_total_terbaik": "5.69510479"
+    },
+    {
+      "Iterasi": "65",
+      "ITAE_total_terbaik": "5.69510479"
+    },
+    {
+      "Iterasi": "66",
+      "ITAE_total_terbaik": "5.69510479"
+    },
+    {
+      "Iterasi": "67",
+      "ITAE_total_terbaik": "5.69510479"
+    },
+    {
+      "Iterasi": "68",
+      "ITAE_total_terbaik": "5.69510437"
+    },
+    {
+      "Iterasi": "69",
+      "ITAE_total_terbaik": "5.69510437"
+    },
+    {
+      "Iterasi": "70",
+      "ITAE_total_terbaik": "5.69510349"
+    },
+    {
+      "Iterasi": "71",
+      "ITAE_total_terbaik": "5.69510048"
+    },
+    {
+      "Iterasi": "72",
+      "ITAE_total_terbaik": "5.69509703"
+    },
+    {
+      "Iterasi": "73",
+      "ITAE_total_terbaik": "5.69505932"
+    },
+    {
+      "Iterasi": "74",
+      "ITAE_total_terbaik": "5.69495986"
+    },
+    {
+      "Iterasi": "75",
+      "ITAE_total_terbaik": "5.6949282"
+    },
+    {
+      "Iterasi": "76",
+      "ITAE_total_terbaik": "5.6949282"
+    },
+    {
+      "Iterasi": "77",
+      "ITAE_total_terbaik": "5.6949282"
+    },
+    {
+      "Iterasi": "78",
+      "ITAE_total_terbaik": "5.6949282"
+    },
+    {
+      "Iterasi": "79",
+      "ITAE_total_terbaik": "5.69486918"
+    },
+    {
+      "Iterasi": "80",
+      "ITAE_total_terbaik": "5.69486918"
+    }
+  ]
+}

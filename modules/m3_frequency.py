@@ -1,91 +1,89 @@
-"""MODUL 3 - Kestabilan frekuensi: PID konvensional vs ZOA-PID.
+"""Modul 3: Simulasi kestabilan frekuensi (PID, FOPID, ZOA-PID, dan Hanya droop)."""
 
-MODEL AKADEMIK SEDERHANA (bukan desain teknis SMR). Parameter H, D, K, T, droop, batas ramp adalah
-ASUMSI AKADEMIK yang dapat diubah di config.json.
-
-Basis per-unit: S_base = config frequency.s_base_kw (default = beban puncak jurnal 1.005,38 kW).
-Daya dalam pu terhadap S_base; frekuensi dalam Hz.
-
-Persamaan ayunan (Hz):   d(df)/dt = f0/(2H) * [dPm + dPw - dPL - D * (df/f0)]
-  D tak berdimensi (pu daya per pu frekuensi); df/f0 adalah deviasi frekuensi per-unit.
-SMR (orde satu):        d(dPm)/dt = (K * u - dPm) / T, dengan pembatas laju (ramp) dan batas output
-Pengendali:             u = u_PID(e) - (df/f0)/R   (droop primer),   e = f_ref - f = -df
-PID:                    u_PID = Kp*e + Ki*integral(e) + Kd*d(e_filter)/dt   (turunan terfilter,
-                        saturasi keluaran dan anti-windup bersyarat)
-
-Hubungan dengan data hourly (agar tidak salah skala waktu):
-  Data hourly TIDAK dipakai sebagai sinyal frekuensi detik-demi-detik. Dari Modul 2 hanya diambil
-  (a) titik operasi (rata-rata beban, kontribusi langsung PLTB, daya SMR) dan
-  (b) besar gangguan = persentil perubahan daya per jam (kW/jam) x disturbance_scale.
-  Besaran tersebut diterapkan sebagai gangguan STEP tunggal pada t = t_disturbance dalam model
-  detik-demi-detik (dt = dt_s di config, default 0,05 s). Jadi data hourly hanya menentukan AMPLITUDO gangguan, bukan waktunya.
-"""
 from __future__ import annotations
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+import json
+from typing import Any
 import numpy as np
 import pandas as pd
 
-from . import common as C
-from .common import log
+from .common import CSV_DIR, ROOT, ensure_dirs, save_csv
+from .fopid import FOPIDController, FOPIDParams
 
-SCEN_NAMES = ["G1 Beban meningkat", "G2 Beban menurun", "G3 Daya angin menurun", "G4 Daya angin meningkat"]
+SCEN_NAMES = [
+    "G1 Beban meningkat",
+    "G2 Beban menurun",
+    "G3 Daya angin menurun",
+    "G4 Daya angin meningkat",
+]
 SCEN_SHORT = ["G1", "G2", "G3", "G4"]
 
 
-# --------------------------------------------------------------------------- parameter sistem
-def standard_operating_point(cfg: dict, op: dict) -> dict:
-    """Titik operasi standar: SMR di op_kw (default 250 kW, tengah rentang 200-300 kW), PLTB pada daya rata-rata,
-    beban = PLTB + SMR (neraca daya seimbang sebelum gangguan)."""
+def standard_operating_point(cfg: dict[str, Any], op: dict[str, Any]) -> dict[str, Any]:
     smr0 = float(cfg["frequency"]["smr"]["op_kw"])
     pw0 = float(op["pltb_rata2_kW"])
-    return {"smr0_kw": smr0, "Pw0_kw": pw0, "L0_kw": pw0 + smr0, "sumber": "titik standar (SMR di titik tengah rentang)"}
+    return {
+        "smr0_kw": smr0,
+        "Pw0_kw": pw0,
+        "L0_kw": pw0 + smr0,
+        "sumber": "titik standar (SMR di titik tengah rentang)",
+    }
 
 
-def hour_operating_point(cfg: dict, p_kw: float, load_kw: float) -> tuple[dict, bool]:
-    """Titik operasi dari satu jam data: SMR = beban - PLTB. Valid bila berada di dalam rentang SMR."""
+def hour_operating_point(cfg: dict[str, Any], p_kw: float, load_kw: float) -> tuple[dict[str, Any], bool]:
     smr = cfg["frequency"]["smr"]
-    need = float(load_kw) - float(p_kw)
-    ok = smr["min_kw"] - 1e-9 <= need <= smr["max_kw"] + 1e-9
+    need = float(load_kw - p_kw)
+    ok = (float(smr["min_kw"]) - 1e-9) <= need <= (float(smr["max_kw"]) + 1e-9)
     return {"smr0_kw": need, "Pw0_kw": float(p_kw), "L0_kw": float(load_kw), "sumber": "jam pada waktu simulasi"}, ok
 
 
-def system_params(cfg: dict, op: dict, point: dict | None = None) -> dict:
+def system_params(cfg: dict[str, Any], op: dict[str, Any], point: dict[str, Any] | None = None) -> dict[str, Any]:
     F = cfg["frequency"]
-    base = F["s_base_kw"]
-    point = point or standard_operating_point(cfg, op)
+    base = float(F["s_base_kw"])
+    pt = point if point is not None else standard_operating_point(cfg, op)
     smr = F["smr"]
-    smr0_pu = point["smr0_kw"] / base
-    p = {
-        "f0": F["f0_hz"], "H": F["H_s"], "D": F["D_pu"], "R": F["droop_R_pu"],
-        "K": smr["K"], "T": smr["T_s"], "ramp": smr["ramp_limit_pu_per_s"],
-        "smr0_pu": smr0_pu, "smr0_kw": point["smr0_kw"], "smr_min_kw": smr["min_kw"], "smr_max_kw": smr["max_kw"],
-        "dt": F["dt_s"], "t_end": F["t_end_s"], "t_d": F["t_disturbance_s"],
-        "u_max": F["pid_limits"]["u_max_pu"], "u_min": F["pid_limits"]["u_min_pu"],
-        "tau_d": F["pid_limits"]["deriv_filter_tau_s"], "band": F["settling_band_hz"],
-        "base_kw": base, "L0_pu": point["L0_kw"] / base, "Pw0_pu": point["Pw0_kw"] / base, "point": point,
+    smr0_kw = float(pt["smr0_kw"])
+    if not (float(smr["min_kw"]) - 1e-9 <= smr0_kw <= float(smr["max_kw"]) + 1e-9):
+        raise ValueError(
+            f"Titik operasi SMR ({smr0_kw:.1f} kW) berada di luar rentang SMR {smr['min_kw']:.0f}-{smr['max_kw']:.0f} kW."
+        )
+    return {
+        "f0": float(F["f0_hz"]),
+        "H": float(F["H_s"]),
+        "D": float(F["D_pu"]),
+        "R": float(F["droop_R_pu"]),
+        "K": float(smr["K"]),
+        "T": float(smr["T_s"]),
+        "ramp": float(smr["ramp_limit_pu_per_s"]),
+        "smr0_pu": smr0_kw / base,
+        "smr0_kw": smr0_kw,
+        "smr_min_kw": float(smr["min_kw"]),
+        "smr_max_kw": float(smr["max_kw"]),
+        "dt": float(F["dt_s"]),
+        "t_end": float(F["t_end_s"]),
+        "t_d": float(F["t_disturbance_s"]),
+        "u_max": float(F["pid_limits"]["u_max_pu"]),
+        "u_min": float(F["pid_limits"]["u_min_pu"]),
+        "tau_d": float(F["pid_limits"]["deriv_filter_tau_s"]),
+        "band": float(F["settling_band_hz"]),
+        "base_kw": base,
+        "L0_pu": float(pt["L0_kw"]) / base,
+        "Pw0_pu": float(pt["Pw0_kw"]) / base,
+        "point": pt,
+        "dpm_lo": (float(smr["min_kw"]) - smr0_kw) / base,
+        "dpm_hi": (float(smr["max_kw"]) - smr0_kw) / base,
     }
-    # batas dPm relatif titik operasi: SMR hanya boleh bergerak di dalam [min_kw, max_kw]
-    p["dpm_lo"] = (smr["min_kw"] - point["smr0_kw"]) / base
-    p["dpm_hi"] = (smr["max_kw"] - point["smr0_kw"]) / base
-    if not (smr["min_kw"] - 1e-9 <= point["smr0_kw"] <= smr["max_kw"] + 1e-9):
-        raise ValueError(f"Titik operasi SMR ({point['smr0_kw']:.1f} kW) berada di luar rentang SMR {smr['min_kw']:.0f}-{smr['max_kw']:.0f} kW.")
-    return p
 
 
-def disturbances(cfg: dict, op: dict, base_kw: float, pw0_kw: float | None = None) -> list[dict]:
-    """Empat gangguan step (pu) dari hasil Modul 2. Tanda: dPL > 0 = beban naik; dPw > 0 = daya angin naik."""
-    s = cfg["frequency"]["disturbance_scale"]
-    base = base_kw
-    load_up = s * op["beban_ramp_naik_pXX_kW_per_jam"] / base
-    load_dn = s * op["beban_ramp_turun_pXX_kW_per_jam"] / base
-    w_dn = s * op["pltb_ramp_turun_pXX_kW_per_jam"] / base
-    w_up = s * op["pltb_ramp_naik_pXX_kW_per_jam"] / base
-    pw0 = op["pltb_rata2_kW"] if pw0_kw is None else pw0_kw
-    w_dn = min(w_dn, pw0 / base)  # PLTB tidak dapat turun melebihi dayanya saat ini
+def disturbances(cfg: dict[str, Any], op: dict[str, Any], base_kw: float, pw0_kw: float | None = None) -> list[dict[str, Any]]:
+    s = float(cfg["frequency"]["disturbance_scale"])
+    base = float(base_kw)
+    load_up = (s * float(op["beban_ramp_naik_pXX_kW_per_jam"])) / base
+    load_dn = (s * float(op["beban_ramp_turun_pXX_kW_per_jam"])) / base
+    w_dn = (s * float(op["pltb_ramp_turun_pXX_kW_per_jam"])) / base
+    w_up = (s * float(op["pltb_ramp_naik_pXX_kW_per_jam"])) / base
+    pw0 = float(op["pltb_rata2_kW"]) if pw0_kw is None else float(pw0_kw)
+    w_dn = min(w_dn, pw0 / base)
     return [
         {"nama": SCEN_NAMES[0], "dPL": +load_up, "dPw": 0.0, "kW": load_up * base},
         {"nama": SCEN_NAMES[1], "dPL": -load_dn, "dPw": 0.0, "kW": -load_dn * base},
@@ -94,386 +92,602 @@ def disturbances(cfg: dict, op: dict, base_kw: float, pw0_kw: float | None = Non
     ]
 
 
-# --------------------------------------------------------------------------- simulasi (vektor)
-def simulate(gains: np.ndarray, sysp: dict, dists: list[dict], record: bool = False):
-    """Simulasikan N set gain PID terhadap S gangguan sekaligus (vektorisasi numpy).
+def build_fopid_params(cfg: dict[str, Any], sysp: dict[str, Any]) -> FOPIDParams:
+    fc = cfg["frequency"]["fopid"]
+    return FOPIDParams(
+        Kp=float(fc["Kp"]),
+        Ki=float(fc["Ki"]),
+        Kd=float(fc["Kd"]),
+        lam=float(fc["lambda"]),
+        mu=float(fc["mu"]),
+        method=str(fc.get("method", "grunwald_letnikov")),  # type: ignore[arg-type]
+        gl_memory=int(fc.get("gl_memory", 2401)),
+        oustaloup_order=int(fc.get("oustaloup_order", 5)),
+        w_low=float(fc.get("oustaloup_w_low", 0.001)),
+        w_high=float(fc.get("oustaloup_w_high", 100.0)),
+        u_min=float(sysp["u_min"]),
+        u_max=float(sysp["u_max"]),
+        tau_d=float(sysp["tau_d"]),
+        dt=float(sysp["dt"]),
+    )
 
-    gains: (N,3) -> [Kp, Ki, Kd]. Kembalian: dict berisi ITAE/IAE/ISE bentuk (N,S) dan, jika record,
-    lintasan (N,S,steps).
-    """
-    g = np.atleast_2d(np.asarray(gains, float)); N = g.shape[0]; S = len(dists)
-    Kp, Ki, Kd = g[:, 0:1], g[:, 1:2], g[:, 2:3]
-    dPL = np.array([d["dPL"] for d in dists])[None, :]; dPw = np.array([d["dPw"] for d in dists])[None, :]
-    f0, H, D, R, K, T = sysp["f0"], sysp["H"], sysp["D"], sysp["R"], sysp["K"], sysp["T"]
-    dt, n = sysp["dt"], int(round(sysp["t_end"] / sysp["dt"]))
+
+def simulate_single(
+    gains: tuple[float, float, float],
+    sysp: dict[str, Any],
+    dists: list[dict[str, Any]],
+    record: bool = False,
+) -> dict[str, Any]:
+    Kp, Ki, Kd = gains
+    S = len(dists)
+    f0, H, D, R = sysp["f0"], sysp["H"], sysp["D"], sysp["R"]
+    K, T, ramp = sysp["K"], sysp["T"], sysp["ramp"]
+    dt, t_end, t_d = sysp["dt"], sysp["t_end"], sysp["t_d"]
+    u_max, u_min, tau_d = sysp["u_max"], sysp["u_min"], sysp["tau_d"]
+    dpm_lo, dpm_hi = sysp["dpm_lo"], sysp["dpm_hi"]
+
+    n = round(t_end / dt)
     k_swing = f0 / (2.0 * H)
-    df = np.zeros((N, S)); dpm = np.zeros((N, S)); integ = np.zeros((N, S)); e_f = np.zeros((N, S))
-    itae = np.zeros((N, S)); iae = np.zeros((N, S)); ise = np.zeros((N, S))
-    alpha = dt / (sysp["tau_d"] + dt)  # filter turunan (orde satu, diskret)
-    if record:
-        rec = {k: np.zeros((N, S, n + 1)) for k in ("df", "dpm", "u")}
-    t = 0.0
-    for k in range(n + 1):
-        step_on = 1.0 if t >= sysp["t_d"] - 1e-12 else 0.0
-        e = -df                                   # e = f_ref - f
-        e_f_new = e_f + alpha * (e - e_f)         # turunan terfilter: (e_f_new - e_f)/dt
-        de = (e_f_new - e_f) / dt; e_f = e_f_new
-        u_unsat = Kp * e + Ki * integ + Kd * de
-        u_pid = np.clip(u_unsat, sysp["u_min"], sysp["u_max"])
-        # anti-windup bersyarat: integral hanya bertambah bila tidak jenuh atau error mengurangi jenuh
-        windup = ((u_unsat > sysp["u_max"]) & (e > 0)) | ((u_unsat < sysp["u_min"]) & (e < 0))
-        integ = integ + np.where(windup, 0.0, e) * dt
-        u = u_pid - (df / f0) / R                 # droop primer
-        # SMR: orde satu + pembatas laju + batas output
-        d_dpm = np.clip((K * u - dpm) / T, -sysp["ramp"], sysp["ramp"])
-        if record:
-            rec["df"][:, :, k] = df; rec["dpm"][:, :, k] = dpm; rec["u"][:, :, k] = u
-        # kriteria kinerja (error = deviasi frekuensi), hanya setelah gangguan
-        if step_on:
-            tt = t - sysp["t_d"]
-            ae = np.abs(df)
-            itae += tt * ae * dt; iae += ae * dt; ise += df * df * dt
-        # integrasi swing dan SMR (Euler maju)
-        d_df = k_swing * (dpm + dPw * step_on - dPL * step_on - D * df / f0)
-        df = df + d_df * dt
-        dpm = np.clip(dpm + d_dpm * dt, sysp["dpm_lo"], sysp["dpm_hi"])
-        t += dt
-    out = {"ITAE": itae, "IAE": iae, "ISE": ise}
-    if record:
-        rec["t"] = np.arange(n + 1) * dt
-        out["rec"] = rec
-    return out
+    alpha = dt / (tau_d + dt)
 
+    itae = [0.0] * S
+    iae = [0.0] * S
+    ise = [0.0] * S
+    t_arr = np.arange(n + 1, dtype=np.float64) * dt if record else None
+    df_rec = np.zeros((S, n + 1), dtype=np.float64) if record else None
+    dpm_rec = np.zeros((S, n + 1), dtype=np.float64) if record else None
+    u_rec = np.zeros((S, n + 1), dtype=np.float64) if record else None
 
-def objective(gains: np.ndarray, sysp: dict, dists: list[dict]) -> np.ndarray:
-    """Fungsi objektif ZOA: jumlah ITAE keempat skenario (kecil lebih baik). Lintasan tak hingga -> penalti."""
-    out = simulate(gains, sysp, dists)["ITAE"].sum(axis=1)
-    out = np.where(np.isfinite(out), out, 1e12)
-    return out
+    for j, dst in enumerate(dists):
+        dPL, dPw = dst["dPL"], dst["dPw"]
+        df = dpm = integ = ef = 0.0
+        for k in range(n + 1):
+            t = k * dt
+            step_on = 1.0 if t >= t_d - 1e-12 else 0.0
+            e = -df
+            ef_new = ef + alpha * (e - ef)
+            de = (ef_new - ef) / dt
+            ef = ef_new
+            u_unsat = Kp * e + Ki * integ + Kd * de
+            u_pid = max(u_min, min(u_max, u_unsat))
+            windup = (u_unsat > u_max and e > 0.0) or (u_unsat < u_min and e < 0.0)
+            if not windup:
+                integ += e * dt
+            u = u_pid - df / f0 / R
+            d_dpm = max(-ramp, min(ramp, (K * u - dpm) / T))
 
+            if record:
+                df_rec[j, k] = df
+                dpm_rec[j, k] = dpm
+                u_rec[j, k] = u
+            if step_on > 0.0:
+                ae = abs(df)
+                itae[j] += (t - t_d) * ae * dt
+                iae[j] += ae * dt
+                ise[j] += df * df * dt
 
-# --------------------------------------------------------------------------- ZOA
-def zoa_optimize(sysp: dict, dists: list[dict], zcfg: dict, progress=True, callback=None) -> dict:
-    """Zebra Optimization Algorithm (Trojovska dkk., 2022) untuk mencari [Kp, Ki, Kd] dengan ITAE minimum.
+            d_df = k_swing * (dpm + dPw * step_on - dPL * step_on - D * df / f0)
+            df += d_df * dt
+            dpm = max(dpm_lo, min(dpm_hi, dpm + d_dpm * dt))
 
-    Tiap iterasi:
-      Fase 1 (foraging)         : X_new = X + r * (PZ - I * X),  PZ = zebra terbaik, I in {1,2}
-      Fase 2 (defense strategy) : dengan peluang 0,5
-          S1 (singa menyerang)  : X_new = X + R * (2r - 1) * (1 - t/T) * X   (R = 0,01)
-          S2 (predator lain)    : X_new = X + r * (AZ - I * X), AZ = zebra lain terpilih acak
-    Anggota diganti hanya bila fungsi objektif membaik (greedy). Evaluasi dilakukan per batch
-    (populasi diperbarui 'paralel') untuk kecepatan.
-    """
-    rng = np.random.default_rng(zcfg["seed"])
-    names = ["Kp", "Ki", "Kd"]
-    lo = np.array([zcfg["bounds"][k][0] for k in names]); hi = np.array([zcfg["bounds"][k][1] for k in names])
-    N, T = int(zcfg["population"]), int(zcfg["iterations"])
-    X = lo + rng.random((N, 3)) * (hi - lo)
-    fit = objective(X, sysp, dists)
-    hist = [float(fit.min())]
-    best_i = int(np.argmin(fit)); best_x, best_f = X[best_i].copy(), float(fit[best_i])
-    stall, n_eval = 0, N
-    stop_reason = f"iterasi maksimum ({T}) tercapai"
-    for it in range(1, T + 1):
-        # --- Fase 1
-        PZ = X[np.argmin(fit)]
-        I = rng.integers(1, 3, size=(N, 1)); r = rng.random((N, 3))
-        Xn = np.clip(X + r * (PZ - I * X), lo, hi)
-        fn = objective(Xn, sysp, dists); n_eval += N
-        better = fn < fit; X[better], fit[better] = Xn[better], fn[better]
-        # --- Fase 2
-        ps = rng.random((N, 1)); r = rng.random((N, 3)); I = rng.integers(1, 3, size=(N, 1))
-        AZ = X[rng.integers(0, N, size=N)]
-        s1 = X + 0.01 * (2 * r - 1) * (1 - it / T) * X
-        s2 = X + r * (AZ - I * X)
-        Xn = np.clip(np.where(ps <= 0.5, s1, s2), lo, hi)
-        fn = objective(Xn, sysp, dists); n_eval += N
-        better = fn < fit; X[better], fit[better] = Xn[better], fn[better]
-        # --- catat
-        i = int(np.argmin(fit))
-        improved = best_f - float(fit[i]) > zcfg["stall_tolerance"]
-        if fit[i] < best_f:
-            best_f, best_x = float(fit[i]), X[i].copy()
-        hist.append(best_f)
-        stall = 0 if improved else stall + 1
-        if callback is not None:
-            callback(it, T, best_f, best_x)
-        if progress and (it == 1 or it % 5 == 0 or it == T):
-            log(f"   ZOA iterasi {it:>3}/{T}: ITAE terbaik = {best_f:.5f}  [Kp={best_x[0]:.3f}, Ki={best_x[1]:.3f}, Kd={best_x[2]:.3f}]")
-        if stall >= zcfg["stall_iterations"]:
-            stop_reason = f"tidak ada perbaikan > {zcfg['stall_tolerance']} selama {zcfg['stall_iterations']} iterasi (iterasi {it})"
-            break
-    return {"best": best_x, "best_fitness": best_f, "history": np.array(hist), "evaluations": n_eval,
-            "stop_reason": stop_reason, "final_population": X, "final_fitness": fit}
-
-
-# --------------------------------------------------------------------------- indikator
-def metrics(t: np.ndarray, df: np.ndarray, dpm: np.ndarray, sysp: dict, itae: float, iae: float, ise: float) -> dict:
-    f0, band, t_d = sysp["f0"], sysp["band"], sysp["t_d"]
-    f = f0 + df
-    post = t >= t_d
-    fpost = f[post]; dpost = df[post]
-    outside = np.where(np.abs(dpost) > band)[0]
-    if len(outside) == 0:
-        ts = 0.0
-    elif outside[-1] >= len(dpost) - 1:
-        ts = float("nan")  # tidak masuk pita sampai akhir simulasi
-    else:
-        ts = float(t[post][outside[-1] + 1] - t_d)
     return {
-        "f_maks_Hz": float(fpost.max()), "f_min_Hz": float(fpost.min()),
-        "Deviasi_maks_Hz": float(np.abs(dpost).max()),
-        "Overshoot_Hz": float(max(0.0, fpost.max() - f0)), "Undershoot_Hz": float(max(0.0, f0 - fpost.min())),
-        "Settling_time_s": ts, f"Deviasi_akhir_Hz": float(dpost[-1]),
-        "ITAE": float(itae), "IAE": float(iae), "ISE": float(ise),
-        "dPm_maks_pu": float(dpm.max()), "dPm_min_pu": float(dpm.min()),
+        "ITAE": itae,
+        "IAE": iae,
+        "ISE": ise,
+        "rec": {"t": t_arr, "df": df_rec, "dpm": dpm_rec, "u": u_rec} if record else None,
     }
 
 
-def evaluate_controller(label: str, gains: np.ndarray, sysp: dict, dists: list[dict]) -> tuple[pd.DataFrame, dict]:
-    out = simulate(gains, sysp, dists, record=True)
-    rec = out["rec"]; t = rec["t"]; rows = []
+def simulate_fopid(
+    fopid_params: FOPIDParams,
+    sysp: dict[str, Any],
+    dists: list[dict[str, Any]],
+    record: bool = True,
+) -> dict[str, Any]:
+    S = len(dists)
+    f0, H, D, R = sysp["f0"], sysp["H"], sysp["D"], sysp["R"]
+    K, T, ramp = sysp["K"], sysp["T"], sysp["ramp"]
+    dt, t_end, t_d = sysp["dt"], sysp["t_end"], sysp["t_d"]
+    dpm_lo, dpm_hi = sysp["dpm_lo"], sysp["dpm_hi"]
+
+    n = round(t_end / dt)
+    k_swing = f0 / (2.0 * H)
+    ctrl = FOPIDController(fopid_params)
+
+    itae = [0.0] * S
+    iae = [0.0] * S
+    ise = [0.0] * S
+    t_arr = np.arange(n + 1, dtype=np.float64) * dt if record else None
+    df_rec = np.zeros((S, n + 1), dtype=np.float64) if record else None
+    dpm_rec = np.zeros((S, n + 1), dtype=np.float64) if record else None
+    u_rec = np.zeros((S, n + 1), dtype=np.float64) if record else None
+
+    for j, dst in enumerate(dists):
+        dPL, dPw = dst["dPL"], dst["dPw"]
+        ctrl.reset()
+        df = dpm = 0.0
+        for k in range(n + 1):
+            t = k * dt
+            step_on = 1.0 if t >= t_d - 1e-12 else 0.0
+            u_fopid = ctrl.step(-df)
+            u = u_fopid - df / f0 / R
+            d_dpm = max(-ramp, min(ramp, (K * u - dpm) / T))
+
+            if record:
+                df_rec[j, k] = df
+                dpm_rec[j, k] = dpm
+                u_rec[j, k] = u
+            if step_on > 0.0:
+                ae = abs(df)
+                itae[j] += (t - t_d) * ae * dt
+                iae[j] += ae * dt
+                ise[j] += df * df * dt
+
+            d_df = k_swing * (dpm + dPw * step_on - dPL * step_on - D * df / f0)
+            df += d_df * dt
+            dpm = max(dpm_lo, min(dpm_hi, dpm + d_dpm * dt))
+
+    return {
+        "ITAE": itae,
+        "IAE": iae,
+        "ISE": ise,
+        "rec": {"t": t_arr, "df": df_rec, "dpm": dpm_rec, "u": u_rec} if record else None,
+    }
+
+
+def _metrics_for(
+    t: np.ndarray,
+    df: np.ndarray,
+    dpm: np.ndarray,
+    sysp: dict[str, Any],
+    itae: float,
+    iae: float,
+    ise: float,
+) -> dict[str, float]:
+    f0, band, t_d = sysp["f0"], sysp["band"], sysp["t_d"]
+    post = t >= t_d
+    f_post = f0 + df[post]
+    df_post = df[post]
+    f_max = float(np.max(f_post))
+    f_min = float(np.min(f_post))
+    max_dev = float(np.max(np.abs(df_post)))
+
+    out_idx = np.where(post & (np.abs(df) > band))[0]
+    if len(out_idx) == 0:
+        ts = 0.0
+    elif int(out_idx[-1]) >= len(t) - 1:
+        ts = float("nan")
+    else:
+        ts = float(t[int(out_idx[-1]) + 1] - t_d)
+
+    return {
+        "f_maks_Hz": f_max,
+        "f_min_Hz": f_min,
+        "Deviasi_maks_Hz": max_dev,
+        "Overshoot_Hz": max(0.0, f_max - f0),
+        "Undershoot_Hz": max(0.0, f0 - f_min),
+        "Settling_time_s": ts,
+        "Deviasi_akhir_Hz": float(df[-1]),
+        "ITAE": float(itae),
+        "IAE": float(iae),
+        "ISE": float(ise),
+        "dPm_maks_pu": float(np.max(dpm)),
+        "dPm_min_pu": float(np.min(dpm)),
+        "Std_dPm_pu": float(np.std(dpm[post])),
+    }
+
+
+def _build_eval_rows(
+    label: str,
+    sim_out: dict[str, Any],
+    sysp: dict[str, Any],
+    dists: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    rec = sim_out["rec"]
+    rows: list[dict[str, Any]] = []
     for j, d in enumerate(dists):
-        m = metrics(t, rec["df"][0, j], rec["dpm"][0, j], sysp, out["ITAE"][0, j], out["IAE"][0, j], out["ISE"][0, j])
-        need = d["dPL"] - d["dPw"]  # dPm tunak yang diperlukan agar frekuensi kembali ke nominal
-        m = {"Pengendali": label, "Gangguan": d["nama"], "Besar_gangguan_kW": d["kW"],
-             "Kebutuhan_dPm_tunak_kW": need * sysp["base_kw"],
-             "Dalam_batas_output_SMR": bool(sysp["dpm_lo"] <= need <= sysp["dpm_hi"]), **m}
-        rows.append(m)
-    return pd.DataFrame(rows), {"t": t, "df": rec["df"][0], "dpm": rec["dpm"][0], "u": rec["u"][0]}
-
-
-# --------------------------------------------------------------------------- jalankan
-def run(cfg: dict, callback=None) -> dict:
-    log("\n=== MODUL 3: KESTABILAN FREKUENSI (PID vs ZOA-PID) ===")
-    op = C.load_json(cfg, "m2_operating_point")
-    if op is None:
-        raise FileNotFoundError("Titik operasi dari Modul 2 belum ada. Jalankan Modul 2 dulu (atau --modul all).")
-    if op.get("signature") != C.input_signature(cfg, "m2"):
-        raise ValueError("Titik operasi Modul 2 tersimpan dibuat dengan parameter berbeda. Jalankan Modul 2 lagi atau gunakan --modul all.")
-    sysp = system_params(cfg, op)
-    dists = disturbances(cfg, op, sysp["base_kw"])
-    F = cfg["frequency"]
-    pt = sysp["point"]
-    log(f"   Basis daya = {sysp['base_kw']:.2f} kW | {pt['sumber']}: beban {pt['L0_kw']:.1f} kW, PLTB {pt['Pw0_kw']:.1f} kW, "
-        f"SMR {pt['smr0_kw']:.1f} kW (rentang {sysp['smr_min_kw']:.0f}-{sysp['smr_max_kw']:.0f} kW, ASUMSI)")
-    for d in dists:
-        log(f"   {d['nama']}: {d['kW']:+.1f} kW ({d['dPL'] - d['dPw']:+.4f} pu efektif)")
-
-    for d in dists:
+        m = _metrics_for(rec["t"], rec["df"][j], rec["dpm"][j], sysp, sim_out["ITAE"][j], sim_out["IAE"][j], sim_out["ISE"][j])
         need = d["dPL"] - d["dPw"]
-        if not (sysp["dpm_lo"] <= need <= sysp["dpm_hi"]):
-            log(f"   PERINGATAN: {d['nama']} membutuhkan dPm {need * sysp['base_kw']:+.1f} kW di luar batas SMR "
-                f"[{sysp['dpm_lo'] * sysp['base_kw']:+.1f}, {sysp['dpm_hi'] * sysp['base_kw']:+.1f}] kW; frekuensi tidak dapat kembali ke nominal.")
-    pid0 = np.array([[F["pid_conventional"]["Kp"], F["pid_conventional"]["Ki"], F["pid_conventional"]["Kd"]]])
-    log("   Menjalankan PID konvensional ...")
+        rows.append(
+            {
+                "Pengendali": label,
+                "Gangguan": d["nama"],
+                "Besar_gangguan_kW": d["kW"],
+                "Kebutuhan_dPm_tunak_kW": need * sysp["base_kw"],
+                "Dalam_batas_output_SMR": bool(sysp["dpm_lo"] <= need <= sysp["dpm_hi"]),
+                **m,
+            }
+        )
+    return rows
+
+
+def evaluate_controller(
+    label: str,
+    gains: tuple[float, float, float],
+    sysp: dict[str, Any],
+    dists: list[dict[str, Any]],
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    out = simulate_single(gains, sysp, dists, record=True)
+    return pd.DataFrame(_build_eval_rows(label, out, sysp, dists)), out["rec"]
+
+
+def evaluate_fopid(
+    label: str,
+    fopid_params: FOPIDParams,
+    sysp: dict[str, Any],
+    dists: list[dict[str, Any]],
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    out = simulate_fopid(fopid_params, sysp, dists, record=True)
+    return pd.DataFrame(_build_eval_rows(label, out, sysp, dists)), out["rec"]
+
+
+def load_saved_zoa_gains(cfg: dict[str, Any]) -> tuple[tuple[float, float, float], list[dict[str, Any]], pd.DataFrame | None]:
+    p_csv = CSV_DIR / "m3_parameter_pid.csv"
+    c_csv = CSV_DIR / "m3_konvergensi_zoa.csv"
+    if p_csv.exists():
+        dfp = pd.read_csv(p_csv)
+        zoa_row = dfp[dfp["Pengendali"] == "ZOA-PID"]
+        if not zoa_row.empty:
+            r = zoa_row.iloc[0]
+            gains = (float(r["Kp"]), float(r["Ki"]), float(r["Kd"]))
+            conv = pd.read_csv(c_csv) if c_csv.exists() else None
+            return gains, dfp.to_dict("records"), conv
+
+    def_json = ROOT / "public" / "data" / "default_zoa.json"
+    if def_json.exists():
+        data = json.loads(def_json.read_text(encoding="utf-8"))
+        zrow = data["params"][1]
+        gains = (float(zrow["Kp"]), float(zrow["Ki"]), float(zrow["Kd"]))
+        conv = pd.DataFrame(
+            [{"Iterasi": int(r["Iterasi"]), "ITAE_total_terbaik": float(r["ITAE_total_terbaik"])} for r in data.get("conv", [])]
+        )
+        return gains, data["params"], conv
+
+    return (8.368815, 0.435484, 4.584569), [], None
+
+
+def quick_eval(
+    cfg: dict[str, Any],
+    op: dict[str, Any],
+    zoa_gains: tuple[float, float, float] | None = None,
+) -> dict[str, Any]:
+    ensure_dirs()
+    sysp = system_params(cfg, op)
+    dists = disturbances(cfg, op, sysp["base_kw"], sysp["Pw0_pu"] * sysp["base_kw"])
+    F = cfg["frequency"]
+    pid0 = (float(F["pid_conventional"]["Kp"]), float(F["pid_conventional"]["Ki"]), float(F["pid_conventional"]["Kd"]))
+    fop = build_fopid_params(cfg, sysp)
+
+    if zoa_gains is None:
+        zoa_gains, saved_params, conv_df = load_saved_zoa_gains(cfg)
+    else:
+        _, saved_params, conv_df = load_saved_zoa_gains(cfg)
+
     df_pid, tr_pid = evaluate_controller("PID konvensional", pid0, sysp, dists)
+    df_fop, tr_fop = evaluate_fopid("FOPID", fop, sysp, dists)
+    df_zoa, tr_zoa = evaluate_controller("ZOA-PID", zoa_gains, sysp, dists)
+    df_none, tr_none = evaluate_controller("Hanya droop (Kp=Ki=Kd=0)", (0.0, 0.0, 0.0), sysp, dists)
 
-    log(f"   Optimasi ZOA (populasi {cfg['zoa']['population']}, iterasi maks {cfg['zoa']['iterations']}) ...")
-    n_runs = int(cfg["zoa"].get("n_independent_runs", 1))
-    runs = []
-    for k in range(n_runs):
-        zc_k = dict(cfg["zoa"], seed=cfg["zoa"]["seed"] + k)
-        log(f"   --- Run ZOA ke-{k + 1}/{n_runs} (seed {zc_k['seed']}) ---")
-        cb = (lambda it, T, bf, bx, k=k: callback("zoa", k + 1, n_runs, it, T, bf, bx)) if callback else None
-        runs.append(zoa_optimize(sysp, dists, zc_k, progress=True, callback=cb))
-    z = min(runs, key=lambda r: r["best_fitness"])
-    z["evaluations"] = int(sum(r["evaluations"] for r in runs))
-    z["run_fitness"] = [float(r["best_fitness"]) for r in runs]
-    log(f"   ZOA selesai: ITAE terbaik per run = {', '.join(f'{x:.5f}' for x in z['run_fitness'])}; "
-        f"dipakai yang terbaik. Total evaluasi fungsi objektif = {z['evaluations']}")
-    df_zoa, tr_zoa = evaluate_controller("ZOA-PID", z["best"], sysp, dists)
+    comp = pd.concat([df_pid, df_fop, df_zoa], ignore_index=True)
+    fop_itae = float(df_fop["ITAE"].sum())
 
-    # validasi ZOA: pencarian acak dengan jumlah evaluasi fungsi objektif yang sama (bukan salah satu dari 8 pengujian utama)
-    zc = cfg["zoa"]; rng_rs = np.random.default_rng(zc["seed"] + 1000)
-    lo = np.array([zc["bounds"][k][0] for k in ("Kp", "Ki", "Kd")]); hi = np.array([zc["bounds"][k][1] for k in ("Kp", "Ki", "Kd")])
-    if callback:
-        callback("validasi", 0, 0, 0, 0, 0.0, None)
-    cand = lo + rng_rs.random((z["evaluations"], 3)) * (hi - lo)
-    f_rs = np.concatenate([objective(cand[i:i + 500], sysp, dists) for i in range(0, len(cand), 500)])
-    rs_best = float(f_rs.min()); rs_x = cand[int(np.argmin(f_rs))]
-    log(f"   Validasi: pencarian acak ({len(cand)} evaluasi) ITAE terbaik = {rs_best:.5f} vs ZOA = {z['best_fitness']:.5f}")
+    params_rows = [
+        {"Pengendali": "PID konvensional", "Kp": pid0[0], "Ki": pid0[1], "Kd": pid0[2], "lambda": 1.0, "mu": 1.0, "Sumber": "nilai awal manual"},
+        {
+            "Pengendali": "FOPID (PI^lambda D^mu)",
+            "Kp": fop.Kp,
+            "Ki": fop.Ki,
+            "Kd": fop.Kd,
+            "lambda": fop.lam,
+            "mu": fop.mu,
+            "Sumber": f"FOPID ({fop.method}), ITAE total = {fop_itae:.5f}",
+        },
+        {
+            "Pengendali": "ZOA-PID",
+            "Kp": zoa_gains[0],
+            "Ki": zoa_gains[1],
+            "Kd": zoa_gains[2],
+            "lambda": 1.0,
+            "mu": 1.0,
+            "Sumber": saved_params[1]["Sumber"] if len(saved_params) > 1 else "gain ZOA tersimpan",
+        },
+    ]
+    df_params = pd.DataFrame(params_rows)
+    save_csv(comp, CSV_DIR / "m3_perbandingan_pid_zoa_pid.csv")
+    save_csv(df_fop, CSV_DIR / "m3_evaluasi_fopid.csv")
+    save_csv(df_params, CSV_DIR / "m3_parameter_pid.csv")
+    save_csv(df_none, CSV_DIR / "m3_pembanding_hanya_droop.csv")
 
-    # PID tanpa kendali sekunder (hanya droop) sebagai pembanding tambahan
-    df_none, tr_none = evaluate_controller("Hanya droop (Kp=Ki=Kd=0)", np.zeros((1, 3)), sysp, dists)
-
-    comp = pd.concat([df_pid, df_zoa], ignore_index=True)
-    extra = pd.concat([df_none], ignore_index=True)
-    # ringkasan perbandingan (selisih relatif ZOA-PID terhadap PID)
-    pivot_rows = []
-    keys = ["Deviasi_maks_Hz", "Overshoot_Hz", "Undershoot_Hz", "Settling_time_s", "ITAE", "IAE", "ISE"]
-    for d in dists:
-        a = df_pid[df_pid.Gangguan == d["nama"]].iloc[0]; b = df_zoa[df_zoa.Gangguan == d["nama"]].iloc[0]
-        row = {"Gangguan": d["nama"]}
-        for k in keys:
-            row[f"{k}_PID"] = a[k]; row[f"{k}_ZOA"] = b[k]
-            row[f"{k}_selisih_persen"] = (100 * (b[k] - a[k]) / a[k]) if (np.isfinite(a[k]) and abs(a[k]) > 1e-12) else np.nan
-        pivot_rows.append(row)
-    df_delta = pd.DataFrame(pivot_rows)
-    params = pd.DataFrame([
-        {"Pengendali": "PID konvensional", "Kp": pid0[0, 0], "Ki": pid0[0, 1], "Kd": pid0[0, 2], "Sumber": "nilai awal manual (asumsi)"},
-        {"Pengendali": "ZOA-PID", "Kp": z["best"][0], "Ki": z["best"][1], "Kd": z["best"][2],
-         "Sumber": f"hasil optimasi ZOA, ITAE total = {z['best_fitness']:.5f}"},
-        {"Pengendali": "Pencarian acak (validasi saja)", "Kp": rs_x[0], "Ki": rs_x[1], "Kd": rs_x[2],
-         "Sumber": f"{len(cand)} evaluasi acak, ITAE total = {rs_best:.5f}"}])
-    conv = pd.DataFrame({"Iterasi": np.arange(len(z["history"])), "ITAE_total_terbaik": z["history"]})
-
-    C.save_table(cfg, comp.round(6), "m3_perbandingan_pid_zoa_pid")
-    C.save_table(cfg, extra.round(6), "m3_pembanding_hanya_droop")
-    C.save_table(cfg, df_delta.round(6), "m3_selisih_zoa_vs_pid")
-    C.save_table(cfg, params.round(6), "m3_parameter_pid")
-    C.save_table(cfg, conv.round(8), "m3_konvergensi_zoa")
-    ts = pd.DataFrame({"t_s": tr_pid["t"]})
-    for ctrl, tr in (("PID", tr_pid), ("ZOA", tr_zoa)):
-        for j, sn in enumerate(SCEN_SHORT):
-            ts[f"{ctrl}_{sn}_f_Hz"] = sysp["f0"] + tr["df"][j]; ts[f"{ctrl}_{sn}_dPm_pu"] = tr["dpm"][j]
-    ts.iloc[::5].to_csv(C.output_dirs(cfg)["csv"] / "m3_lintasan_frekuensi.csv", index=False, float_format="%.6f")
-
-    res = {"sysp": sysp, "dists": dists, "op": op, "pid0": pid0[0], "zoa": z, "comp": comp, "extra": extra, "delta": df_delta,
-           "params": params, "conv": conv, "rs_best": rs_best, "tr_pid": tr_pid, "tr_zoa": tr_zoa, "tr_none": tr_none, "trajectories": ts}
-    make_plots(cfg, res)
-    log("   Modul 3 selesai (hasil perbandingan hanya dari simulasi di atas; tidak ada kesimpulan yang diasumsikan).")
-    return res
+    return {
+        "sysp": sysp,
+        "dists": dists,
+        "op": op,
+        "pid0": pid0,
+        "fopid_params": fop,
+        "zoa_best": zoa_gains,
+        "comp": comp,
+        "extra": df_none,
+        "params": df_params,
+        "conv": conv_df,
+        "tr_pid": tr_pid,
+        "tr_fopid": tr_fop,
+        "tr_zoa": tr_zoa,
+        "tr_none": tr_none,
+    }
 
 
-# --------------------------------------------------------------------------- grafik
-def make_plots(cfg: dict, res: dict) -> None:
-    plt.rcParams.update({"font.size": 9.5, "axes.grid": True, "grid.alpha": 0.3, "axes.spines.top": False,
-                         "axes.spines.right": False, "figure.constrained_layout.use": True})
-    dirs = C.output_dirs(cfg)["grafik"]; dpi = cfg["plots"]["dpi"]
-    sysp, dists = res["sysp"], res["dists"]; f0 = sysp["f0"]; t = res["tr_pid"]["t"]
-    z = res["zoa"]; p = res["params"]
+def run(
+    cfg: dict[str, Any],
+    op: dict[str, Any],
+    on_progress: Any = None,
+    on_log: Any = None,
+) -> dict[str, Any]:
+    ensure_dirs()
+    if on_log:
+        on_log("=== MODUL 3: KESTABILAN FREKUENSI (PID vs FOPID vs ZOA-PID) ===")
 
-    fig, ax = plt.subplots(2, 2, figsize=(12, 8))
-    for j, a in enumerate(ax.ravel()):
-        a.plot(t, f0 + res["tr_none"]["df"][j], color="#bdbdbd", lw=1.1, label="Hanya droop")
-        a.plot(t, f0 + res["tr_pid"]["df"][j], color="#e6550d", lw=1.6,
-               label=f"PID (Kp={p.Kp[0]:.2f}, Ki={p.Ki[0]:.2f}, Kd={p.Kd[0]:.2f})")
-        a.plot(t, f0 + res["tr_zoa"]["df"][j], color="#08519c", lw=1.6,
-               label=f"ZOA-PID (Kp={p.Kp[1]:.2f}, Ki={p.Ki[1]:.2f}, Kd={p.Kd[1]:.2f})")
-        a.axhline(f0, color="k", lw=0.7, ls="--")
-        a.axhspan(f0 - sysp["band"], f0 + sysp["band"], color="green", alpha=0.08)
-        a.axvline(sysp["t_d"], color="gray", lw=0.7, ls=":")
-        a.set(title=f"{dists[j]['nama']} ({dists[j]['kW']:+.1f} kW pada t = {sysp['t_d']:.0f} s)", xlabel="Waktu (s)", ylabel="Frekuensi (Hz)")
-        a.legend(fontsize=7.2)
-    fig.suptitle("Respons frekuensi: PID konvensional vs ZOA-PID (model akademik; pita hijau = pita settling)", fontsize=10)
-    fig.savefig(dirs / "m3_01_respons_frekuensi_4_gangguan.png", dpi=dpi); plt.close(fig)
+    sysp = system_params(cfg, op)
+    dists = disturbances(cfg, op, sysp["base_kw"], sysp["Pw0_pu"] * sysp["base_kw"])
+    F = cfg["frequency"]
+    pid0 = (float(F["pid_conventional"]["Kp"]), float(F["pid_conventional"]["Ki"]), float(F["pid_conventional"]["Kd"]))
+    fop = build_fopid_params(cfg, sysp)
 
-    for j, sn in enumerate(SCEN_SHORT):
-        fig, ax = plt.subplots(1, 2, figsize=(11.5, 4.2))
-        ax[0].plot(t, f0 + res["tr_pid"]["df"][j], color="#e6550d", label="PID konvensional")
-        ax[0].plot(t, f0 + res["tr_zoa"]["df"][j], color="#08519c", label="ZOA-PID")
-        ax[0].axhline(f0, color="k", lw=0.7, ls="--"); ax[0].set(title=f"Frekuensi - {dists[j]['nama']}", xlabel="Waktu (s)", ylabel="Frekuensi (Hz)")
-        ax[0].legend(fontsize=8)
-        ax[1].plot(t, res["tr_pid"]["dpm"][j] * sysp["base_kw"], color="#e6550d", label="PID konvensional")
-        ax[1].plot(t, res["tr_zoa"]["dpm"][j] * sysp["base_kw"], color="#08519c", label="ZOA-PID")
-        ax[1].set(title="Perubahan daya SMR terhadap titik operasi", xlabel="Waktu (s)", ylabel="dPm (kW)"); ax[1].legend(fontsize=8)
-        fig.savefig(dirs / f"m3_02_{sn}_frekuensi_dan_daya_SMR.png", dpi=dpi); plt.close(fig)
+    df_pid, tr_pid = evaluate_controller("PID konvensional", pid0, sysp, dists)
+    df_fop, tr_fop = evaluate_fopid("FOPID", fop, sysp, dists)
+    if on_log:
+        on_log(
+            f"   FOPID ({fop.method}): Kp={fop.Kp:.3f}, Ki={fop.Ki:.3f}, Kd={fop.Kd:.3f}, "
+            f"lambda={fop.lam:.3f}, mu={fop.mu:.3f} -> ITAE total = {df_fop['ITAE'].sum():.4f}"
+        )
 
-    fig, ax = plt.subplots(figsize=(7.5, 4.2))
-    ax.plot(res["conv"]["Iterasi"], res["conv"]["ITAE_total_terbaik"], marker="o", ms=3, color="#08519c")
-    ax.set(title="Konvergensi ZOA (jumlah ITAE empat gangguan)", xlabel="Iterasi", ylabel="ITAE total terbaik")
-    fig.savefig(dirs / "m3_03_konvergensi_ZOA.png", dpi=dpi); plt.close(fig)
+    zc = cfg["zoa"]
+    b = zc["bounds"]
+    lo = np.array([b["Kp"][0], b["Ki"][0], b["Kd"][0]], dtype=np.float64)
+    hi = np.array([b["Kp"][1], b["Ki"][1], b["Kd"][1]], dtype=np.float64)
+    N = int(zc["population"])
+    T = int(zc["iterations"])
+    n_runs = int(zc["n_independent_runs"])
+    stall_lim = int(zc["stall_iterations"])
+    stall_tol = float(zc["stall_tolerance"])
 
-    comp = res["comp"]
-    fig, ax = plt.subplots(1, 3, figsize=(13, 4.2))
-    for a, k, ttl in zip(ax, ["Deviasi_maks_Hz", "ITAE", "IAE"], ["Deviasi frekuensi maksimum (Hz)", "ITAE", "IAE"]):
-        x = np.arange(4)
-        a.bar(x - 0.2, comp[comp.Pengendali == "PID konvensional"][k].values, 0.4, color="#e6550d", label="PID konvensional")
-        a.bar(x + 0.2, comp[comp.Pengendali == "ZOA-PID"][k].values, 0.4, color="#08519c", label="ZOA-PID")
-        a.set_xticks(x); a.set_xticklabels(SCEN_SHORT); a.set(title=ttl); a.legend(fontsize=8)
-    fig.savefig(dirs / "m3_04_perbandingan_indikator.png", dpi=dpi); plt.close(fig)
+    def _obj(x: np.ndarray) -> float:
+        res = simulate_single((float(x[0]), float(x[1]), float(x[2])), sysp, dists, record=False)
+        return float(sum(res["ITAE"]))
+
+    global_best_x = np.zeros(3, dtype=np.float64)
+    global_best_f = float("inf")
+    global_hist: list[float] = []
+
+    for r_idx in range(n_runs):
+        rng = np.random.default_rng(int(zc["seed"]) + r_idx)
+        if on_log:
+            on_log(f"   --- Run ZOA ke-{r_idx + 1}/{n_runs} (seed {int(zc['seed']) + r_idx}) ---")
+        X = lo + rng.random((N, 3)) * (hi - lo)
+        fit = np.array([_obj(X[i]) for i in range(N)], dtype=np.float64)
+        best_i = int(np.argmin(fit))
+        best_x = X[best_i].copy()
+        best_f = float(fit[best_i])
+        hist = [best_f]
+        stall = 0
+
+        for it in range(1, T + 1):
+            pz = X[int(np.argmin(fit))].copy()
+            for i in range(N):
+                I = 1 if rng.random() < 0.5 else 2
+                cand = np.clip(X[i] + rng.random(3) * (pz - I * X[i]), lo, hi)
+                fn = _obj(cand)
+                if fn < fit[i]:
+                    X[i] = cand
+                    fit[i] = fn
+
+            for i in range(N):
+                az = X[int(rng.integers(0, N))]
+                I = 1 if rng.random() < 0.5 else 2
+                if rng.random() <= 0.5:
+                    factor = 0.01 * (1.0 - it / T)
+                    cand = np.clip(X[i] + factor * (2.0 * rng.random(3) - 1.0) * X[i], lo, hi)
+                else:
+                    cand = np.clip(X[i] + rng.random(3) * (az - I * X[i]), lo, hi)
+                fn = _obj(cand)
+                if fn < fit[i]:
+                    X[i] = cand
+                    fit[i] = fn
+
+            idx_min = int(np.argmin(fit))
+            improved = (best_f - fit[idx_min]) > stall_tol
+            if fit[idx_min] < best_f:
+                best_f = float(fit[idx_min])
+                best_x = X[idx_min].copy()
+            hist.append(best_f)
+            stall = 0 if improved else stall + 1
+
+            if on_progress:
+                pct = 100.0 * (r_idx + it / T) / n_runs
+                on_progress(pct, f"Optimasi ZOA: run {r_idx + 1}/{n_runs}, iterasi {it}/{T}, ITAE={best_f:.4f}")
+            if on_log and (it == 1 or it % 10 == 0 or it == T):
+                on_log(
+                    f"   ZOA iterasi {it}/{T}: ITAE terbaik = {best_f:.5f} "
+                    f"[Kp={best_x[0]:.3f}, Ki={best_x[1]:.3f}, Kd={best_x[2]:.3f}]"
+                )
+            if stall >= stall_lim:
+                break
+
+        if best_f < global_best_f:
+            global_best_f = best_f
+            global_best_x = best_x.copy()
+            global_hist = hist
+
+    zoa_best = (float(global_best_x[0]), float(global_best_x[1]), float(global_best_x[2]))
+    df_zoa, tr_zoa = evaluate_controller("ZOA-PID", zoa_best, sysp, dists)
+    df_none, tr_none = evaluate_controller("Hanya droop (Kp=Ki=Kd=0)", (0.0, 0.0, 0.0), sysp, dists)
+
+    comp = pd.concat([df_pid, df_fop, df_zoa], ignore_index=True)
+    df_params = pd.DataFrame(
+        [
+            {"Pengendali": "PID konvensional", "Kp": pid0[0], "Ki": pid0[1], "Kd": pid0[2], "lambda": 1.0, "mu": 1.0, "Sumber": "nilai awal manual"},
+            {
+                "Pengendali": "FOPID (PI^lambda D^mu)",
+                "Kp": fop.Kp,
+                "Ki": fop.Ki,
+                "Kd": fop.Kd,
+                "lambda": fop.lam,
+                "mu": fop.mu,
+                "Sumber": f"FOPID ({fop.method}), ITAE total = {df_fop['ITAE'].sum():.5f}",
+            },
+            {
+                "Pengendali": "ZOA-PID",
+                "Kp": zoa_best[0],
+                "Ki": zoa_best[1],
+                "Kd": zoa_best[2],
+                "lambda": 1.0,
+                "mu": 1.0,
+                "Sumber": f"hasil optimasi ZOA, ITAE total = {global_best_f:.5f}",
+            },
+        ]
+    )
+    conv_df = pd.DataFrame({"Iterasi": list(range(len(global_hist))), "ITAE_total_terbaik": global_hist})
+
+    save_csv(comp, CSV_DIR / "m3_perbandingan_pid_zoa_pid.csv")
+    save_csv(df_fop, CSV_DIR / "m3_evaluasi_fopid.csv")
+    save_csv(df_params, CSV_DIR / "m3_parameter_pid.csv")
+    save_csv(conv_df, CSV_DIR / "m3_konvergensi_zoa.csv")
+    save_csv(df_none, CSV_DIR / "m3_pembanding_hanya_droop.csv")
+
+    if on_log:
+        on_log("   Modul 3 selesai.")
+
+    return {
+        "sysp": sysp,
+        "dists": dists,
+        "op": op,
+        "pid0": pid0,
+        "fopid_params": fop,
+        "zoa_best": zoa_best,
+        "comp": comp,
+        "extra": df_none,
+        "params": df_params,
+        "conv": conv_df,
+        "tr_pid": tr_pid,
+        "tr_fopid": tr_fop,
+        "tr_zoa": tr_zoa,
+        "tr_none": tr_none,
+    }
 
 
-# --------------------------------------------------------------------------- simulator langkah-demi-langkah (mode interaktif)
 class FreqLive:
-    """Versi 'online' dari simulate(): persamaan, pembatas, dan anti-windup SAMA, tetapi maju satu langkah dt
-    sehingga gangguan dapat diberikan kapan saja (mode demonstrasi pada antarmuka jendela).
+    """Simulator frekuensi langkah-demi-langkah (mendukung PID, FOPID, ZOA-PID, dan Hanya droop)."""
 
-    controllers: dict nama -> (Kp, Ki, Kd). Semua pengendali dijalankan berdampingan pada gangguan yang sama.
-    """
-
-    def __init__(self, sysp: dict, controllers: dict[str, tuple[float, float, float]]):
+    def __init__(
+        self,
+        sysp: dict[str, Any],
+        controllers: dict[str, tuple[float, float, float] | FOPIDParams],
+    ) -> None:
         self.sysp = sysp
-        self.names = list(controllers)
-        g = np.array([controllers[n] for n in self.names], float)
-        self.Kp, self.Ki, self.Kd = g[:, 0], g[:, 1], g[:, 2]
+        self.names = list(controllers.keys())
+        self.specs = [controllers[n] for n in self.names]
+        self.fopid_ctrls: list[FOPIDController | None] = [
+            FOPIDController(sp) if isinstance(sp, FOPIDParams) else None for sp in self.specs
+        ]
         self.reset()
 
-    def reset(self):
+    def reset(self) -> None:
         n = len(self.names)
         self.t = 0.0
-        self.df = np.zeros(n); self.dpm = np.zeros(n); self.integ = np.zeros(n); self.e_f = np.zeros(n)
-        self.u = np.zeros(n)
-        self.hist_t = [0.0]; self.hist_df = [self.df.copy()]; self.hist_dpm = [self.dpm.copy()]
-        self.event_t0 = None
-        self.itae = np.zeros(n); self.iae = np.zeros(n); self.maxdev = np.zeros(n); self.last_out = np.full(n, np.nan)
-        self.maxpos = np.zeros(n); self.maxneg = np.zeros(n); self.peak_t = np.full(n, np.nan); self.peak_df = np.zeros(n)
-        self.events = []
+        self.df = [0.0] * n
+        self.dpm = [0.0] * n
+        self.integ = [0.0] * n
+        self.e_f = [0.0] * n
+        self.u = [0.0] * n
+        for fc in self.fopid_ctrls:
+            if fc is not None:
+                fc.reset()
+        self.hist_t = [0.0]
+        self.hist_df = [list(self.df)]
+        self.hist_dpm = [list(self.dpm)]
+        self.event_t0: float | None = None
+        self.itae = [0.0] * n
+        self.iae = [0.0] * n
+        self.maxdev = [0.0] * n
+        self.last_out = [float("nan")] * n
+        self.maxpos = [0.0] * n
+        self.maxneg = [0.0] * n
+        self.peak_t = [float("nan")] * n
+        self.peak_df = [0.0] * n
+        self.events: list[tuple[float, str]] = []
 
-    def mark_event(self, label: str = ""):
-        """Dipanggil saat gangguan baru diberikan: indikator 'sejak gangguan' dimulai ulang."""
+    def mark_event(self, label: str = "") -> None:
         self.event_t0 = self.t
         self.events.append((self.t, label))
-        self.itae[:] = 0; self.iae[:] = 0; self.maxdev[:] = 0; self.last_out[:] = np.nan
-        self.maxpos[:] = 0; self.maxneg[:] = 0; self.peak_t[:] = np.nan; self.peak_df[:] = 0
+        n = len(self.names)
+        self.itae = [0.0] * n
+        self.iae = [0.0] * n
+        self.maxdev = [0.0] * n
+        self.last_out = [float("nan")] * n
+        self.maxpos = [0.0] * n
+        self.maxneg = [0.0] * n
+        self.peak_t = [float("nan")] * n
+        self.peak_df = [0.0] * n
 
     def step(self, dPL: float, dPw: float) -> None:
-        sp = self.sysp; dt = sp["dt"]; f0 = sp["f0"]
-        e = -self.df
-        e_f_new = self.e_f + (dt / (sp["tau_d"] + dt)) * (e - self.e_f)
-        de = (e_f_new - self.e_f) / dt; self.e_f = e_f_new
-        u_unsat = self.Kp * e + self.Ki * self.integ + self.Kd * de
-        u_pid = np.clip(u_unsat, sp["u_min"], sp["u_max"])
-        windup = ((u_unsat > sp["u_max"]) & (e > 0)) | ((u_unsat < sp["u_min"]) & (e < 0))
-        self.integ = self.integ + np.where(windup, 0.0, e) * dt
-        u = u_pid - (self.df / f0) / sp["R"]
-        self.u = u
-        d_dpm = np.clip((sp["K"] * u - self.dpm) / sp["T"], -sp["ramp"], sp["ramp"])
-        if self.event_t0 is not None:
-            tt = self.t - self.event_t0; ae = np.abs(self.df)
-            self.itae += tt * ae * dt; self.iae += ae * dt
-            newpeak = ae > self.maxdev
-            self.peak_t = np.where(newpeak, self.t, self.peak_t); self.peak_df = np.where(newpeak, self.df, self.peak_df)
-            self.maxdev = np.maximum(self.maxdev, ae)
-            self.maxpos = np.maximum(self.maxpos, self.df); self.maxneg = np.maximum(self.maxneg, -self.df)
-            out = ae > sp["band"]
-            self.last_out = np.where(out, self.t, self.last_out)
-        d_df = (f0 / (2.0 * sp["H"])) * (self.dpm + dPw - dPL - sp["D"] * self.df / f0)
-        self.df = self.df + d_df * dt
-        self.dpm = np.clip(self.dpm + d_dpm * dt, sp["dpm_lo"], sp["dpm_hi"])
-        self.t += dt
-        self.hist_t.append(self.t); self.hist_df.append(self.df.copy()); self.hist_dpm.append(self.dpm.copy())
+        sp = self.sysp
+        dt = sp["dt"]
+        f0 = sp["f0"]
+        alpha = dt / (sp["tau_d"] + dt)
+        k_swing = f0 / (2.0 * sp["H"])
 
-    def freq(self, name: str) -> float:
-        return self.sysp["f0"] + float(self.df[self.names.index(name)])
+        for i in range(len(self.names)):
+            e = -self.df[i]
+            fc = self.fopid_ctrls[i]
+            if fc is not None:
+                u_ctrl = fc.step(e)
+            else:
+                Kp, Ki, Kd = self.specs[i]  # type: ignore[misc]
+                ef_new = self.e_f[i] + alpha * (e - self.e_f[i])
+                de = (ef_new - self.e_f[i]) / dt
+                self.e_f[i] = ef_new
+                u_unsat = Kp * e + Ki * self.integ[i] + Kd * de
+                u_ctrl = max(sp["u_min"], min(sp["u_max"], u_unsat))
+                windup = (u_unsat > sp["u_max"] and e > 0.0) or (u_unsat < sp["u_min"] and e < 0.0)
+                if not windup:
+                    self.integ[i] += e * dt
+
+            u = u_ctrl - self.df[i] / f0 / sp["R"]
+            self.u[i] = u
+            d_dpm = max(-sp["ramp"], min(sp["ramp"], (sp["K"] * u - self.dpm[i]) / sp["T"]))
+
+            if self.event_t0 is not None:
+                tt = self.t - self.event_t0
+                ae = abs(self.df[i])
+                self.itae[i] += tt * ae * dt
+                self.iae[i] += ae * dt
+                if ae > self.maxdev[i]:
+                    self.peak_t[i] = self.t
+                    self.peak_df[i] = self.df[i]
+                    self.maxdev[i] = ae
+                if self.df[i] > self.maxpos[i]:
+                    self.maxpos[i] = self.df[i]
+                if -self.df[i] > self.maxneg[i]:
+                    self.maxneg[i] = -self.df[i]
+                if ae > sp["band"]:
+                    self.last_out[i] = self.t
+
+            d_df = k_swing * (self.dpm[i] + dPw - dPL - (sp["D"] * self.df[i]) / f0)
+            self.df[i] += d_df * dt
+            self.dpm[i] = max(sp["dpm_lo"], min(sp["dpm_hi"], self.dpm[i] + d_dpm * dt))
+
+        self.t += dt
+        self.hist_t.append(self.t)
+        self.hist_df.append(list(self.df))
+        self.hist_dpm.append(list(self.dpm))
+        if len(self.hist_t) > 6000:
+            self.hist_t.pop(0)
+            self.hist_df.pop(0)
+            self.hist_dpm.pop(0)
 
     def settling_estimate(self, i: int) -> float | None:
-        """Waktu sejak gangguan terakhir sampai deviasi tetap di dalam pita (None bila belum ada atau belum tenang)."""
         if self.event_t0 is None:
             return None
         if abs(self.df[i]) > self.sysp["band"]:
             return None
         lo = self.last_out[i]
         return 0.0 if np.isnan(lo) else float(lo + self.sysp["dt"] - self.event_t0)
-
-
-def quick_eval(cfg: dict, op: dict, zoa_gains, pid_gains=None, point: dict | None = None) -> dict:
-    """Delapan pengujian dengan gain ZOA yang SUDAH ada (tanpa optimasi ulang): cepat (~1 detik).
-
-    Dipakai antarmuka jendela; struktur hasilnya sama dengan run() sehingga dapat digambar dengan fungsi yang sama.
-    """
-    sysp = system_params(cfg, op, point)
-    dists = disturbances(cfg, op, sysp["base_kw"], sysp["Pw0_pu"] * sysp["base_kw"])
-    F = cfg["frequency"]
-    pid0 = np.array([pid_gains if pid_gains is not None else
-                     [F["pid_conventional"]["Kp"], F["pid_conventional"]["Ki"], F["pid_conventional"]["Kd"]]], float)
-    zg = np.array([zoa_gains], float)
-    df_pid, tr_pid = evaluate_controller("PID konvensional", pid0, sysp, dists)
-    df_zoa, tr_zoa = evaluate_controller("ZOA-PID", zg, sysp, dists)
-    df_none, tr_none = evaluate_controller("Hanya droop (Kp=Ki=Kd=0)", np.zeros((1, 3)), sysp, dists)
-    params = pd.DataFrame([
-        {"Pengendali": "PID konvensional", "Kp": pid0[0, 0], "Ki": pid0[0, 1], "Kd": pid0[0, 2], "Sumber": "nilai awal manual (asumsi)"},
-        {"Pengendali": "ZOA-PID", "Kp": zg[0, 0], "Ki": zg[0, 1], "Kd": zg[0, 2], "Sumber": "gain ZOA yang tersimpan/hasil optimasi sebelumnya"}])
-    return {"sysp": sysp, "dists": dists, "op": op, "pid0": pid0[0], "zoa": None, "comp": pd.concat([df_pid, df_zoa], ignore_index=True),
-            "extra": df_none, "params": params, "conv": None, "rs_best": None, "tr_pid": tr_pid, "tr_zoa": tr_zoa, "tr_none": tr_none}

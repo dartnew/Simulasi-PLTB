@@ -1,0 +1,5 @@
+{
+  "name": "PLTB Pulau Semau - Simulasi Terintegrasi",
+  "description": "Simulasi terintegrasi PLTB EWT DW61 900 kW (hub 69 m) dan SMR pendukung di Pulau Semau: produksi energi angin 2001-2025, neraca beban sintetis, dan kestabilan frekuensi PID konvensional vs ZOA-PID.",
+  "requestFramePermissions": []
+}
