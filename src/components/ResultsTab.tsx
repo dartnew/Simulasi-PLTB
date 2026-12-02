@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Download, FileCheck2, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
+import { BookOpenCheck, Download, FileCheck2, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import { SimConfig } from '../sim/config';
+import { exportComprehensiveReportDocx, exportComprehensiveReportPdf } from '../sim/comprehensiveReport';
 import { M1Result } from '../sim/m1WindEnergy';
 import { M2Result } from '../sim/m2LoadOperation';
 import { M3Result } from '../sim/m3Frequency';
@@ -30,7 +31,7 @@ function downloadBlob(content: string, filename: string, mime: string) {
 }
 
 export const ResultsTab: React.FC<Props> = ({ cfg, r1, r2, r3, wscU16, logs, onAppendLog }) => {
-  const [exporting, setExporting] = useState<'pdf' | 'docx' | null>(null);
+  const [exporting, setExporting] = useState<'pdf' | 'docx' | 'full_pdf' | 'full_docx' | null>(null);
 
   const handleExportPdf = async () => {
     if (!r1 || !r2 || !r3 || exporting) return;
@@ -57,6 +58,40 @@ export const ResultsTab: React.FC<Props> = ({ cfg, r1, r2, r3, wscU16, logs, onA
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       onAppendLog(`GALAT ekspor DOCX: ${msg}`);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleExportFullPdf = async () => {
+    if (!r1 || !r2 || !r3 || exporting) return;
+    setExporting('full_pdf');
+    try {
+      await new Promise((res) => setTimeout(res, 20));
+      const fn = await exportComprehensiveReportPdf(cfg, r1, r2, r3, wscU16);
+      onAppendLog(
+        `Laporan Lengkap & Pembuktian PDF diekspor: ${fn} (audit konfigurasi, 28 kombinasi, rekap 300 bulan, sampel 48 jam, 16 uji M3, jejak waktu t=0..120s, & 10 grafik resolusi tinggi)`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      onAppendLog(`GALAT ekspor Laporan Lengkap PDF: ${msg}`);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleExportFullDocx = async () => {
+    if (!r1 || !r2 || !r3 || exporting) return;
+    setExporting('full_docx');
+    try {
+      await new Promise((res) => setTimeout(res, 20));
+      const fn = await exportComprehensiveReportDocx(cfg, r1, r2, r3, wscU16);
+      onAppendLog(
+        `Laporan Lengkap & Pembuktian DOCX diekspor: ${fn} (audit konfigurasi, 28 kombinasi, rekap 300 bulan, sampel 48 jam, 16 uji M3, jejak waktu t=0..120s, & 10 grafik resolusi tinggi)`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      onAppendLog(`GALAT ekspor Laporan Lengkap DOCX: ${msg}`);
     } finally {
       setExporting(null);
     }
@@ -200,6 +235,37 @@ export const ResultsTab: React.FC<Props> = ({ cfg, r1, r2, r3, wscU16, logs, onA
           </div>
         </div>
 
+        {/* Comprehensive Validation Report Actions (Multi-page Proof PDF & DOCX) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#263553]">
+          <div>
+            <div className="text-xs font-bold text-[#fbbf24] uppercase tracking-wide flex items-center gap-1.5">
+              <BookOpenCheck className="w-4 h-4" />
+              Ekspor Laporan Lengkap & Pembuktian Simulasi (Banyak Halaman / Sangat Mendetail)
+            </div>
+            <div className="text-[11px] text-[#8fa1c0] mt-0.5 max-w-3xl">
+              Mencakup audit seluruh parameter aktif, 6 uji verifikasi otomatis (LULUS/GAGAL), sensitivitas lengkap 28 kombinasi, rekap energi 300 bulan (2001–2025), 12 kelas daya, profil diurnal 24 jam WITA, sampel neraca 48 jam, matriks 16 pengujian Modul 3, jejak waktu t=0..120s, &amp; 10 grafik detail.
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={handleExportFullPdf}
+              disabled={!r3 || exporting !== null}
+              className="flex items-center gap-2 px-4 py-2 rounded text-xs font-bold bg-[#f59e0b] text-[#0a1120] hover:bg-[#fbbf24] disabled:opacity-40 cursor-pointer transition-colors"
+            >
+              {exporting === 'full_pdf' ? <Loader2 className="w-4 h-4 animate-spin" /> : <BookOpenCheck className="w-4 h-4" />}
+              {exporting === 'full_pdf' ? 'Menyusun Laporan Lengkap PDF...' : 'Unduh Laporan Lengkap & Pembuktian (.pdf)'}
+            </button>
+            <button
+              onClick={handleExportFullDocx}
+              disabled={!r3 || exporting !== null}
+              className="flex items-center gap-2 px-4 py-2 rounded text-xs font-bold bg-[#0d9488] text-white hover:bg-[#14b8a6] disabled:opacity-40 cursor-pointer transition-colors"
+            >
+              {exporting === 'full_docx' ? <Loader2 className="w-4 h-4 animate-spin" /> : <BookOpenCheck className="w-4 h-4" />}
+              {exporting === 'full_docx' ? 'Menyusun Laporan Lengkap DOCX...' : 'Unduh Laporan Lengkap & Pembuktian (.docx)'}
+            </button>
+          </div>
+        </div>
+
         {/* Active FOPID & Controller Summary Bar */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-[#263553] text-[11px]">
           <div className="bg-[#0f1830] border border-[#263553] rounded px-3 py-2">
@@ -214,7 +280,7 @@ export const ResultsTab: React.FC<Props> = ({ cfg, r1, r2, r3, wscU16, logs, onA
           <div className="bg-[#0f1830] border border-[#263553] rounded px-3 py-2">
             <div className="font-bold text-[#60a5fa]">Struktur Isi Laporan (.pdf / .docx)</div>
             <div className="text-[#8fa1c0] mt-0.5 leading-snug">
-              Bab 1 Ringkasan · Bab 2 Validasi (Tabel 1–3) · Bab 3 Metodologi & FOPID · Bab 4 Modul 1 (Tabel 4–6 + 2 grafik) · Bab 5 Modul 2 (Tabel 7–11 + grafik) · Bab 6 Modul 3 (Tabel 12–13 + 2 grafik) · Bab 7–9 Asumsi & Kesimpulan.
+              Tersedia 2 mode: (1) Laporan Akhir standar template (Tabel 1–13) dan (2) Laporan Lengkap &amp; Pembuktian (multi-halaman penuh: 28 kombinasi, 300 bulan, 16 uji M3, jejak waktu t=0..120s, &amp; 10 grafik).
             </div>
           </div>
         </div>

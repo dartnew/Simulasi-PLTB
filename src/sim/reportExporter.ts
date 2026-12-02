@@ -48,7 +48,7 @@ interface ScenSummaryRow {
   Jam_nominal_persen: number;
 }
 
-function pdfText(s: string): string {
+export function pdfText(s: string): string {
   return s
     .replace(/λ/g, 'lambda')
     .replace(/μ/g, 'mu')
@@ -62,7 +62,7 @@ function pdfText(s: string): string {
     .replace(/³/g, '^3');
 }
 
-function formatNowId(): string {
+export function formatNowId(): string {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, '0');
   const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -72,7 +72,7 @@ function formatNowId(): string {
   return `${dd}-${mm}-${yyyy} ${hh}:${mi}`;
 }
 
-function triggerBlobDownload(blob: Blob, filename: string): void {
+export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -215,7 +215,7 @@ function buildScenarioSummaryRows(cfg: SimConfig, r1: M1Result): ScenSummaryRow[
 // White-background Offscreen Canvas Chart Renderers (high-res PNG)
 // =========================================================================
 
-interface ChartSeries {
+export interface ChartSeries {
   name: string;
   color: string;
   xs: number[];
@@ -225,7 +225,7 @@ interface ChartSeries {
   fill?: string;
 }
 
-function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+export function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -250,7 +250,7 @@ function niceTicks(minV: number, maxV: number, count = 5): number[] {
   return out;
 }
 
-function drawPlotBox(
+export function drawPlotBox(
   ctx: CanvasRenderingContext2D,
   box: { x: number; y: number; w: number; h: number },
   opts: {
@@ -477,7 +477,7 @@ function drawPlotBox(
   }
 }
 
-function drawBarGroupBox(
+export function drawBarGroupBox(
   ctx: CanvasRenderingContext2D,
   box: { x: number; y: number; w: number; h: number },
   opts: {
@@ -576,7 +576,7 @@ function drawBarGroupBox(
   }
 }
 
-function renderChartWindAndZoom(cfg: SimConfig, r1: M1Result): string {
+export function renderChartWindAndZoom(cfg: SimConfig, r1: M1Result): string {
   const [c, ctx] = createCanvas(1120, 560);
   const mainKey = cfg.main_scenario;
   const mainV = r1.scen[mainKey].v;
@@ -675,7 +675,7 @@ function renderChartWindAndZoom(cfg: SimConfig, r1: M1Result): string {
   return c.toDataURL('image/png');
 }
 
-function renderChartEnergyAnd28(r1: M1Result): string {
+export function renderChartEnergyAnd28(r1: M1Result): string {
   const [c, ctx] = createCanvas(1120, 560);
 
   // Top-left: Monthly energy climatology
@@ -778,7 +778,7 @@ function renderChartEnergyAnd28(r1: M1Result): string {
   return c.toDataURL('image/png');
 }
 
-function renderChartLoadOperation(cfg: SimConfig, r1: M1Result, r2: M2Result): string {
+export function renderChartLoadOperation(cfg: SimConfig, r1: M1Result, r2: M2Result): string {
   const [c, ctx] = createCanvas(1120, 560);
   const zoomMs = Date.parse(`${cfg.plots.zoom_start}T00:00:00Z`);
   const startIdx = Math.max(0, Math.min(TOTAL_HOURS - 168, Math.round((zoomMs - START_UTC_MS) / 3600_000)));
@@ -856,7 +856,7 @@ function renderChartLoadOperation(cfg: SimConfig, r1: M1Result, r2: M2Result): s
   return c.toDataURL('image/png');
 }
 
-function renderChartFreqResponses(r3: M3Result): string {
+export function renderChartFreqResponses(r3: M3Result): string {
   const [c, ctx] = createCanvas(1120, 620);
   const f0 = r3.sysp.f0;
   const band = r3.sysp.band;
@@ -893,7 +893,7 @@ function renderChartFreqResponses(r3: M3Result): string {
   return c.toDataURL('image/png');
 }
 
-function renderChartSmrAndBars(r3: M3Result): string {
+export function renderChartSmrAndBars(r3: M3Result): string {
   const [c, ctx] = createCanvas(1120, 620);
   const t = r3.trPid.t;
   const base = r3.sysp.base_kw;
@@ -1019,7 +1019,7 @@ interface ReportContent {
   cf28Max: { cf: number; label: string };
 }
 
-function prepareReportContent(cfg: SimConfig, r1: M1Result, r2: M2Result, r3: M3Result, wscU16?: Uint16Array): ReportContent {
+export function prepareReportContent(cfg: SimConfig, r1: M1Result, r2: M2Result, r3: M3Result, wscU16?: Uint16Array): ReportContent {
   const windStats = buildScenarioWindStats(cfg, r1, wscU16);
   const scenRows = buildScenarioSummaryRows(cfg, r1);
   const s2 = scenRows.find((r) => r.Skenario === 'S2') ?? scenRows[0];
@@ -1447,7 +1447,7 @@ const CELL_BORDERS = {
   right: { style: BorderStyle.SINGLE, size: 4, color: 'B4C6DC' },
 };
 
-function makeDocxTable(headers: string[], rows: Array<Array<string | number>>, fontPt = 16): Table {
+export function makeDocxTable(headers: string[], rows: Array<Array<string | number>>, fontPt = 16): Table {
   const mkCell = (text: string, isHeader: boolean, altRow: boolean) =>
     new TableCell({
       borders: CELL_BORDERS,
@@ -1489,7 +1489,7 @@ function makeDocxTable(headers: string[], rows: Array<Array<string | number>>, f
   });
 }
 
-function makeDocxImageParagraph(dataUrl: string, widthPx: number, heightPx: number): Paragraph {
+export function makeDocxImageParagraph(dataUrl: string, widthPx: number, heightPx: number): Paragraph {
   return new Paragraph({
     alignment: AlignmentType.CENTER,
     spacing: { before: 120, after: 60 },
@@ -1503,7 +1503,7 @@ function makeDocxImageParagraph(dataUrl: string, widthPx: number, heightPx: numb
   });
 }
 
-function makeHeading(text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel] = HeadingLevel.HEADING_1): Paragraph {
+export function makeHeading(text: string, level: (typeof HeadingLevel)[keyof typeof HeadingLevel] = HeadingLevel.HEADING_1): Paragraph {
   return new Paragraph({
     heading: level,
     spacing: { before: 240, after: 100 },
@@ -1519,7 +1519,7 @@ function makeHeading(text: string, level: (typeof HeadingLevel)[keyof typeof Hea
   });
 }
 
-function makeBody(text: string, color = '1E293B'): Paragraph {
+export function makeBody(text: string, color = '1E293B'): Paragraph {
   return new Paragraph({
     spacing: { before: 40, after: 100 },
     children: [
@@ -1533,7 +1533,7 @@ function makeBody(text: string, color = '1E293B'): Paragraph {
   });
 }
 
-function makeBullet(text: string): Paragraph {
+export function makeBullet(text: string): Paragraph {
   return new Paragraph({
     bullet: { level: 0 },
     spacing: { before: 30, after: 60 },
@@ -1548,7 +1548,7 @@ function makeBullet(text: string): Paragraph {
   });
 }
 
-function makeCaption(text: string, italic = false): Paragraph {
+export function makeCaption(text: string, italic = false): Paragraph {
   return new Paragraph({
     alignment: italic ? AlignmentType.CENTER : AlignmentType.LEFT,
     spacing: { before: 120, after: 60 },
